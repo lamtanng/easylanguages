@@ -1,0 +1,3 @@
+// Replace these together with tool/configure_ios.dart before a signed build.
+APP_BUNDLE_ID = com.example.easylanguages
+APP_GROUP_ID = group.com.example.easylanguages

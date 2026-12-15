@@ -1,0 +1,80 @@
+workflows:
+  ios-verify:
+    name: iOS prototype - unsigned verification
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      flutter: 3.50.0
+      xcode: latest
+    scripts:
+      - name: Resolve locked dependencies
+        script: flutter pub get --enforce-lockfile
+      - name: Analyze and test Dart
+        script: |
+          set -e
+          dart format --output=none --set-exit-if-changed lib test integration_test tool/configure_ios.dart
+          flutter analyze
+          flutter test
+      - name: Verify the widget project and shared data contract
+        script: |
+          set -e
+          ruby tool/verify_ios_project.rb
+          swiftc ios/PhraseWidget/WidgetPayload.swift tool/widget_checks/main.swift -o "$CM_BUILD_DIR/widget-contract-check"
+          "$CM_BUILD_DIR/widget-contract-check" test/fixtures/widget_snapshot.json
+      - name: Compile the app and embedded widget without signing
+        script: flutter build ios --release --no-codesign --dart-define-from-file=dart_defines.json
+    artifacts:
+      - build/ios/iphoneos/Runner.app
+      - /tmp/xcodebuild_logs/*.log
+
+  ios-device:
+    name: iPhone prototype - signed Ad Hoc build
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      flutter: 3.50.0
+      xcode: latest
+      groups:
+        - apple_signing
+      vars:
+        # Replace with registered identifiers owned by your Apple Developer team.
+        APP_BUNDLE_ID: com.example.easylanguages
+        APP_GROUP_ID: group.com.example.easylanguages
+    scripts:
+      - name: Validate configuration
+        script: |
+          set -eu
+          case "$APP_BUNDLE_ID" in com.example.*) echo 'Set your own registered APP_BUNDLE_ID and APP_GROUP_ID first.'; exit 1;; esac
+          : "${APP_STORE_CONNECT_ISSUER_ID:?Missing issuer ID in apple_signing}"
+          : "${APP_STORE_CONNECT_KEY_IDENTIFIER:?Missing key ID in apple_signing}"
+          : "${APP_STORE_CONNECT_PRIVATE_KEY:?Missing API private key in apple_signing}"
+          : "${CERTIFICATE_PRIVATE_KEY:?Missing signing certificate private key in apple_signing}"
+          dart run tool/configure_ios.dart "$APP_BUNDLE_ID" "$APP_GROUP_ID"
+      - name: Dependencies and checks
+        script: |
+          set -e
+          flutter pub get --enforce-lockfile
+          flutter analyze
+          flutter test
+          ruby tool/verify_ios_project.rb
+          swiftc ios/PhraseWidget/WidgetPayload.swift tool/widget_checks/main.swift -o "$CM_BUILD_DIR/widget-contract-check"
+          "$CM_BUILD_DIR/widget-contract-check" test/fixtures/widget_snapshot.json
+      - name: Fetch profiles for both app and widget
+        script: |
+          set -e
+          keychain initialize
+          app-store-connect fetch-signing-files "$APP_BUNDLE_ID" --type IOS_APP_ADHOC --create
+          app-store-connect fetch-signing-files "$APP_BUNDLE_ID.PhraseWidget" --type IOS_APP_ADHOC --create
+          keychain add-certificates
+          xcode-project use-profiles
+      - name: Build installable IPA
+        script: |
+          set -e
+          flutter build ipa --release \
+            --build-number="$((${BUILD_NUMBER:-0} + 1))" \
+            --dart-define-from-file=dart_defines.json \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - build/ios/archive/*.xcarchive
+      - /tmp/xcodebuild_logs/*.log

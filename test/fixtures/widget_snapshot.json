@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "selectedAt": 1794888000000,
+  "preferredId": "use-my-laptop",
+  "phrases": [
+    {"id": "at-my-desk", "english": "at my desk", "meaning": "ở bàn làm việc của tôi", "ipa": "/æt maɪ desk/"},
+    {"id": "use-my-laptop", "english": "use my laptop", "meaning": "sử dụng máy tính xách tay của tôi", "ipa": "/juːz maɪ ˈlæptɑːp/"},
+    {"id": "a-cup-of-tea", "english": "a cup of tea", "meaning": "một tách trà", "ipa": "/ə kʌp əv tiː/"}
+  ]
+}

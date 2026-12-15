@@ -1,0 +1,103 @@
+**Easy Languages — bản thử Flutter + widget iPhone**
+
+Bản thử gồm 3 cụm có nghĩa Việt và IPA, phát âm giọng Mỹ thường/chậm, lưu/bỏ lưu bằng SQLite/Drift, chọn cụm hiển thị đầu tiên trên widget và mở đúng cụm từ widget. Nội dung mẫu được tạo khi database khởi tạo lần đầu; mở lại app không tự khôi phục các cụm đã bỏ lưu.
+
+App dùng Flutter/Riverpod/go_router. Widget iOS là target SwiftUI/WidgetKit thật, được nhúng vào Runner, chia sẻ snapshot JSON có version qua App Group. Widget có màn hình khóa dạng chữ nhật và home-screen dạng nhỏ; lịch đề nghị luân phiên 8 giờ một cụm, do iOS quyết định thời điểm thực hiện. Android chạy phần app; bản thử này chưa có widget Android.
+
+Đây là prototype để kiểm chứng lưu dữ liệu, TTS, widget và workflow build. Camera, tạo bài AI, Supabase và daily set theo ngày của sản phẩm chưa thuộc bản thử này. Nội dung mẫu chưa phải bộ dữ liệu phát hành đã có người duyệt ngôn ngữ.
+
+Kiểm tra đã chạy trên Windows ngày 17/11/2026: `flutter analyze` không có lỗi/cảnh báo; 9 test đều qua, gồm mở lại database thật, trạng thái lưu, lỗi lưu/widget, contract snapshot, deep link và bố cục chữ lớn. Cấu trúc target Xcode, 10 file XML iOS và YAML Codemagic cũng đã được parse/kiểm tra. Chưa compile Swift/Xcode, chạy workflow cloud hoặc nghiệm thu TTS/widget trên iPhone; chưa có IPA được ký.
+
+**Chạy kiểm tra trên Windows**
+
+Project dùng Flutter **3.50.0**, Dart **3.14.0**; dependencies được khóa trong `pubspec.lock`. Flutter 3.50 tách Material UI thành package `material_ui`, nên project dùng import tương ứng thay cho import đã deprecated.
+
+Trong workspace đã chuẩn bị SDK portable tại `%USERPROFILE%\.local\share\easylanguages-tools\flutter`, cùng Git portable. Không thay đổi PATH toàn hệ thống. Script dưới đây tìm SDK đó, hoặc dùng Flutter có sẵn trong PATH trên máy khác:
+
+```powershell
+.\tool\flutter.ps1 pub get --enforce-lockfile
+.\tool\flutter.ps1 analyze
+.\tool\flutter.ps1 test
+.\tool\flutter.ps1 devices
+.\tool\flutter.ps1 run -d <android-emulator-id>
+```
+
+Android emulator cần cài riêng Android SDK. Windows không build/run iOS trực tiếp; dùng workflow Codemagic bên dưới. Kiểm tra Flutter trên Windows không chứng minh widget/TTS đã chạy trên iPhone.
+
+**Build iOS không cần signing trước**
+
+1. Đưa repo lên Git provider do bạn quản lý và kết nối repo với Codemagic.
+2. Chọn workflow `ios-verify` trong `codemagic.yaml`.
+3. Workflow chạy analyze/test Dart, kiểm tra cấu trúc Xcode bằng Ruby, compile và chạy test Swift cho snapshot/timeline/deep link, rồi build iOS release bằng `--no-codesign`.
+
+Artifact `Runner.app` của workflow này chưa ký, không thể cài trực tiếp lên iPhone. Nó dùng để xác nhận native app + extension compile được. Tác vụ này chưa được chạy từ môi trường Windows hiện tại.
+
+**Chuẩn bị bản cài iPhone**
+
+Cần Apple Developer Program và iPhone đã đăng ký UDID. Không gửi private key hoặc certificate vào chat hay commit chúng vào repo.
+
+Trong Apple Developer, tạo:
+
+| Loại | Ví dụ — thay `yourcompany` bằng định danh của bạn |
+|---|---|
+| App ID | `com.yourcompany.easylanguages` |
+| Widget extension App ID | `com.yourcompany.easylanguages.PhraseWidget` |
+| App Group | `group.com.yourcompany.easylanguages` |
+
+Bật App Groups và gắn **cùng một group cho cả hai App ID**. Đăng ký iPhone trước khi tạo provisioning profiles. Cả Runner và PhraseWidget đều cần profile hỗ trợ App Group đó.
+
+Cập nhật `APP_BUNDLE_ID` và `APP_GROUP_ID` trong workflow `ios-device`. Workflow cố ý dừng nếu còn bundle ID ví dụ. Tạo environment group `apple_signing` trên Codemagic, đánh dấu các giá trị nhạy cảm là secret:
+
+- `APP_STORE_CONNECT_ISSUER_ID`
+- `APP_STORE_CONNECT_KEY_IDENTIFIER`
+- `APP_STORE_CONNECT_PRIVATE_KEY` — nội dung khóa API `.p8`, với quyền phù hợp để quản lý signing.
+- `CERTIFICATE_PRIVATE_KEY` — khóa riêng PEM của certificate ký app; đây là khóa khác với API `.p8`.
+
+Workflow lấy/tạo Ad Hoc profiles cho cả app và extension, cấu hình signing rồi xuất IPA. Không tự publish App Store/TestFlight. Cài artifact qua trang phân phối của Codemagic trên iPhone đã đăng ký. Nếu dùng profile có sẵn, bảo đảm profile được tạo lại sau khi thêm App Group hoặc thiết bị.
+
+Hướng dẫn chính thức: [Codemagic signing](https://docs.codemagic.io/yaml-code-signing/signing-ios/), [home_widget App Group](https://docs.page/ABausG/home_widget/setup/ios).
+
+**Nếu có Mac để chạy trực tiếp**
+
+Từ thư mục gốc, cập nhật đồng thời cấu hình native và Dart:
+
+```sh
+dart run tool/configure_ios.dart com.yourcompany.easylanguages group.com.yourcompany.easylanguages
+flutter pub get --enforce-lockfile
+flutter run -d <iphone-id> --dart-define-from-file=dart_defines.json
+```
+
+Mở `ios/Runner.xcworkspace` trong Xcode để chọn Development Team cho cả Runner và PhraseWidget. Target iOS tối thiểu là 16.0. `dart_defines.json` và `Prototype.xcconfig` chứa identifier, không chứa secret; hai file phải dùng cùng App Group. Luôn truyền file Dart defines khi dùng group riêng.
+
+**Nghiệm thu trên iPhone**
+
+- Mở app: thấy 3 cụm mẫu; không tự phát âm.
+- Nghe từng cụm; chọn cụm khác thì dừng cụm trước. Kiểm tra thường/chậm, silent mode và khi đưa app về nền. Thiếu voice en-US phải báo rõ; offline audio phụ thuộc voice có sẵn.
+- Bỏ lưu một cụm, đổi tốc độ nghe, tắt/mở app: lựa chọn vẫn giữ.
+- Mở chi tiết một cụm, chọn “Hiển thị cụm này trên widget”.
+- Nhấn giữ màn hình khóa → Tùy chỉnh → Màn hình khóa → vùng widget → Easy Languages → widget chữ nhật.
+- Kiểm tra cụm, nghĩa Việt, IPA có đọc được trên máy; nội dung dài không bị cắt thành nghĩa sai.
+- Chạm widget lúc app đang mở và sau khi vuốt đóng app: mở đúng cụm. Không tự phát âm.
+- Bỏ lưu cụm đang hiển thị: widget yêu cầu reload; nếu snapshot cũ vẫn còn, deep link mở lời giải thích và nút về thư viện.
+- Bỏ lưu cả 3 cụm: widget hiển thị lời mời lưu cụm. Lưu lại một cụm: dữ liệu hoạt động trở lại.
+- Quan sát thay đổi theo timeline khi app không mở; không yêu cầu iOS cập nhật đúng từng phút.
+
+Integration smoke test trên thiết bị đã cấu hình:
+
+```sh
+flutter test integration_test/prototype_test.dart -d <device-id> --dart-define-from-file=dart_defines.json
+```
+
+Test này chỉ kiểm tra app mở database thật và điều hướng tới hướng dẫn widget. Việc hiển thị trên màn hình khóa và phát âm cần nghiệm thu bằng tai/mắt trên iPhone.
+
+**Các file chính**
+
+- `lib/data/study_repository.dart`: schema SQLite, seed một lần, lưu và chọn cụm.
+- `lib/state/study_controller.dart`: trạng thái UI, phân biệt lỗi lưu với lỗi widget.
+- `lib/services/`: TTS và cầu nối home_widget.
+- `lib/ui/screens.dart`: danh sách cụm, chi tiết, hướng dẫn widget, trạng thái rỗng/lỗi.
+- `ios/PhraseWidget/`: UI WidgetKit, đọc snapshot, timeline và URL mở app.
+- `test/fixtures/widget_snapshot.json`: contract chung được kiểm tra từ cả Dart và Swift.
+- `codemagic.yaml`: workflow unsigned verification và signed Ad Hoc.
+
+Ảnh/bài học cá nhân không được gửi đi trong bản thử. Thư viện lưu local; chưa có backup/sync hoặc cam kết phục hồi sau khi gỡ app.

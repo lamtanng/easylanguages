@@ -1,0 +1,61 @@
+import 'dart:io';
+
+import 'package:flutter_tts/flutter_tts.dart';
+
+abstract interface class SpeechService {
+  Future<void> speak(String text, {required bool slow});
+  Future<void> stop();
+}
+
+class DeviceSpeechService implements SpeechService {
+  final FlutterTts _tts = FlutterTts();
+  bool _ready = false;
+  int _generation = 0;
+
+  Future<void> _prepare() async {
+    if (_ready) return;
+    final rawVoices = await _tts.getVoices;
+    final voices = (rawVoices as List).whereType<Map>().where(
+      (voice) =>
+          voice['locale']?.toString().replaceAll('_', '-').toLowerCase() ==
+          'en-us',
+    );
+    if (voices.isEmpty) {
+      throw StateError(
+        'Thiết bị chưa có giọng tiếng Anh Mỹ. '
+        'Hãy thêm giọng English (US) trong cài đặt giọng đọc rồi thử lại.',
+      );
+    }
+    final voice = voices.first;
+    if (Platform.isIOS) {
+      await _tts.setSharedInstance(true);
+      await _tts.setIosAudioCategory(IosTextToSpeechAudioCategory.playback, [
+        IosTextToSpeechAudioCategoryOptions.duckOthers,
+      ], IosTextToSpeechAudioMode.defaultMode);
+    }
+    final result = await _tts.setVoice({
+      'name': voice['name'].toString(),
+      'locale': voice['locale'].toString(),
+    });
+    if (result != 1) throw StateError('Không thể chọn giọng tiếng Anh Mỹ.');
+    await _tts.awaitSpeakCompletion(true);
+    _ready = true;
+  }
+
+  @override
+  Future<void> speak(String text, {required bool slow}) async {
+    final generation = ++_generation;
+    await _prepare();
+    if (generation != _generation) return;
+    await _tts.setSpeechRate(slow ? 0.35 : 0.5);
+    if (generation != _generation) return;
+    final result = await _tts.speak(text);
+    if (result != 1) throw StateError('Không phát được âm thanh. Hãy thử lại.');
+  }
+
+  @override
+  Future<void> stop() async {
+    _generation++;
+    await _tts.stop();
+  }
+}
