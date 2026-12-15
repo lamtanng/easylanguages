@@ -222,12 +222,24 @@ class _PreviewStep extends ConsumerWidget {
           style: TextStyle(color: _muted, fontSize: 13, height: 1.5),
         ),
         const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: ref.read(createLessonProvider.notifier).confirm,
-          icon: Icon(failed ? Icons.refresh : Icons.auto_awesome_outlined),
-          label: Text(failed ? 'Thử lại' : 'Tạo bài học'),
-        ),
-        const SizedBox(height: 12),
+        if (state.quota != null) ...[
+          Text(
+            'Còn ${state.quota!.remaining}/${state.quota!.limit} '
+            'lượt tạo bài hôm nay.',
+            style: const TextStyle(color: _muted, fontSize: 13),
+          ),
+          const SizedBox(height: 12),
+        ],
+        // After a failure the same photo cannot recover from (no allowance
+        // left, no object found) only picking another photo makes sense.
+        if (!failed || state.retryable) ...[
+          FilledButton.icon(
+            onPressed: ref.read(createLessonProvider.notifier).confirm,
+            icon: Icon(failed ? Icons.refresh : Icons.auto_awesome_outlined),
+            label: Text(failed ? 'Thử lại' : 'Tạo bài học'),
+          ),
+          const SizedBox(height: 12),
+        ],
         _PickButtons(state: state),
       ],
     );

@@ -66,7 +66,12 @@ class FakeImageStore implements ImageStore {
 class FakeLessonGenerator implements LessonGenerator {
   int generateCalls = 0;
   int regenerateCalls = 0;
+  int quotaCalls = 0;
   bool fail = false;
+
+  /// When set, generate/regenerate throw this instead of working.
+  LessonGenerationException? failWith;
+  GeneratorQuota? quotaValue;
   Completer<void>? gate;
 
   final _real = MockLessonGenerator(delay: Duration.zero);
@@ -78,6 +83,7 @@ class FakeLessonGenerator implements LessonGenerator {
   }) async {
     generateCalls++;
     await gate?.future;
+    if (failWith != null) throw failWith!;
     if (fail) throw StateError('provider down');
     return _real.generate(requestId: requestId, imagePath: imagePath);
   }
@@ -85,6 +91,13 @@ class FakeLessonGenerator implements LessonGenerator {
   @override
   Future<Lesson> regenerateParagraph(Lesson lesson) async {
     regenerateCalls++;
+    if (failWith != null) throw failWith!;
     return _real.regenerateParagraph(lesson);
+  }
+
+  @override
+  Future<GeneratorQuota?> quota() async {
+    quotaCalls++;
+    return quotaValue;
   }
 }

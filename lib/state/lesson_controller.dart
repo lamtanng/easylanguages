@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/lesson.dart';
 import '../services/image_service.dart';
+import '../services/lesson_generator.dart';
 import 'study_controller.dart';
 
 enum CreateStage { idle, previewing, generating, result, failed }
@@ -19,6 +20,8 @@ class CreateState {
     this.permissionDenied,
     this.working = false,
     this.savedLessonId,
+    this.quota,
+    this.retryable = true,
   });
 
   final CreateStage stage;
@@ -37,6 +40,13 @@ class CreateState {
   final bool working;
   final String? savedLessonId;
 
+  /// Daily allowance, when the generator reports one.
+  final GeneratorQuota? quota;
+
+  /// False after a failure that the same photo cannot recover from (no
+  /// allowance left, no object found): the UI then asks for another photo.
+  final bool retryable;
+
   bool get saved => savedLessonId != null;
   bool get generating => stage == CreateStage.generating;
 
@@ -49,6 +59,8 @@ class CreateState {
     PhotoSource? permissionDenied,
     bool? working,
     String? savedLessonId,
+    GeneratorQuota? quota,
+    bool? retryable,
     bool clearMessage = false,
     bool clearDenied = false,
   }) => CreateState(
@@ -62,6 +74,8 @@ class CreateState {
         : (permissionDenied ?? this.permissionDenied),
     working: working ?? this.working,
     savedLessonId: savedLessonId ?? this.savedLessonId,
+    quota: quota ?? this.quota,
+    retryable: retryable ?? this.retryable,
   );
 }
 
@@ -100,7 +114,9 @@ class CreateLessonController extends Notifier<CreateState> {
           stage: CreateStage.previewing,
           imagePath: path,
           requestId: _newRequestId(),
+          quota: state.quota,
         );
+        unawaited(_refreshQuota());
       case PickCancelled():
         // Cancelling the picker leaves things exactly as they were.
         break;
@@ -147,6 +163,9 @@ class CreateLessonController extends Notifier<CreateState> {
       validateLesson(lesson);
       if (!ref.mounted) return;
       state = state.copyWith(stage: CreateStage.result, lesson: lesson);
+      unawaited(_refreshQuota());
+    } on LessonGenerationException catch (error) {
+      _fail(error.message, retryable: error.retryable, quota: error.quota);
     } on TimeoutException {
       _fail('Việc tạo bài mất quá lâu. Ảnh vẫn được giữ, bạn có thể thử lại.');
     } on InvalidLessonException {
@@ -164,9 +183,24 @@ class CreateLessonController extends Notifier<CreateState> {
     }
   }
 
-  void _fail(String message) {
+  void _fail(String message, {bool retryable = true, GeneratorQuota? quota}) {
     if (!ref.mounted) return;
-    state = state.copyWith(stage: CreateStage.failed, message: message);
+    state = state.copyWith(
+      stage: CreateStage.failed,
+      message: message,
+      retryable: retryable,
+      quota: quota,
+    );
+  }
+
+  /// Best effort: the allowance line is a convenience, never a blocker.
+  Future<void> _refreshQuota() async {
+    try {
+      final quota = await ref.read(lessonGeneratorProvider).quota();
+      if (ref.mounted && quota != null) state = state.copyWith(quota: quota);
+    } catch (_) {
+      // Keep showing the last known value.
+    }
   }
 
   /// Back to the previewed photo, e.g. to pick another one.
@@ -178,6 +212,7 @@ class CreateLessonController extends Notifier<CreateState> {
           : CreateStage.previewing,
       imagePath: state.imagePath,
       requestId: state.requestId,
+      quota: state.quota,
     );
   }
 
@@ -205,6 +240,9 @@ class CreateLessonController extends Notifier<CreateState> {
           .timeout(generationTimeout);
       if (!ref.mounted) return;
       state = state.copyWith(lesson: updated, working: false);
+    } on LessonGenerationException catch (error) {
+      if (!ref.mounted) return;
+      state = state.copyWith(working: false, message: error.message);
     } catch (_) {
       if (!ref.mounted) return;
       state = state.copyWith(

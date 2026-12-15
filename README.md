@@ -6,9 +6,9 @@ App dùng Flutter/Riverpod/go_router. Widget iOS là target SwiftUI/WidgetKit th
 
 Đây là prototype để kiểm chứng lưu dữ liệu, TTS, widget và workflow build. **Chuỗi bài từ ảnh** đã có phần giao diện và lưu trữ: chụp/chọn ảnh → xem trước → "Tạo bài học" → ảnh có nhãn chạm được, thẻ từ + 2 cụm, đoạn văn (in đậm cụm trọng tâm, dịch và IPA thu gọn, nghe cả đoạn) → bỏ đồ vật sai và tạo lại đoạn văn → chọn cụm và lưu → thư viện bài học. Cụm đã chọn vào bộ cụm đã lưu nên widget dùng được ngay.
 
-**Giới hạn quan trọng:** chưa có AI thật. `MockLessonGenerator` (`lib/services/lesson_generator.dart`) luôn trả cùng một bài mẫu (desk/laptop/cup) bất kể ảnh, và app có ghi chú rõ điều này. Nhà cung cấp thật cần cài đặt `LessonGenerator` và đổi `lessonGeneratorProvider`. Backend giữ API key, hạn mức lượt tạo, daily set theo ngày, tìm kiếm không dấu và onboarding chưa thuộc bản thử này. Nội dung mẫu chưa phải bộ dữ liệu phát hành đã có người duyệt ngôn ngữ.
+**AI thật qua backend:** thư mục `server/` là backend (Node/TypeScript) gọi 9Router, xem `server/README.md`. App chỉ gọi backend khi `BACKEND_URL` trong `dart_defines.json` có giá trị (địa chỉ **HTTPS**; iOS chặn HTTP thường). Để trống thì app dùng `MockLessonGenerator` (bài mẫu cố định, có ghi chú rõ trong app). Với backend, app tự đăng ký một token theo bản cài, lưu trong Keychain (tồn tại cả khi xóa và cài lại app), hiển thị số lượt còn lại và giải thích từng loại lỗi. Backend chưa được thử với model thật. Daily set theo ngày, tìm kiếm không dấu và onboarding chưa thuộc bản thử này. Nội dung mẫu chưa phải bộ dữ liệu phát hành đã có người duyệt ngôn ngữ.
 
-Kiểm tra đã chạy trên Windows ngày 17/11/2026: `flutter analyze` không có lỗi/cảnh báo; 9 test đều qua, gồm mở lại database thật, trạng thái lưu, lỗi lưu/widget, contract snapshot, deep link và bố cục chữ lớn. Cấu trúc target Xcode, 10 file XML iOS và YAML Codemagic cũng đã được parse/kiểm tra. Chưa compile Swift/Xcode, chạy workflow cloud hoặc nghiệm thu TTS/widget trên iPhone; chưa có IPA được ký.
+Kiểm tra đã chạy trên Windows ngày 15/12/2026: `flutter analyze` không có lỗi/cảnh báo; 54 test Dart đều qua (database thật và migration, lưu bài, luồng tạo bài, client gọi backend với server giả, contract với file mẫu của server, widget, deep link, chữ lớn); `server/`: `tsc` sạch và 50 test qua (`cd server && npm test`). Workflow `ios-unsigned-ipa` mới thêm, chưa chạy trên Codemagic và chưa được parse bằng công cụ YAML. Chưa compile Swift/Xcode, chạy workflow cloud, build Docker, thử với 9Router/model thật hoặc nghiệm thu camera/TTS/widget trên iPhone.
 
 **Chạy kiểm tra trên Windows**
 
@@ -32,7 +32,7 @@ Android emulator cần cài riêng Android SDK. Windows không build/run iOS tr�
 2. Chọn workflow `ios-verify` trong `codemagic.yaml`.
 3. Workflow chạy analyze/test Dart, kiểm tra cấu trúc Xcode bằng Ruby, compile và chạy test Swift cho snapshot/timeline/deep link, rồi build iOS release bằng `--no-codesign`.
 
-Artifact `Runner.app` của workflow này chưa ký, không thể cài trực tiếp lên iPhone. Nó dùng để xác nhận native app + extension compile được. Tác vụ này chưa được chạy từ môi trường Windows hiện tại.
+Artifact `Runner.app` của workflow này chưa ký, không thể cài trực tiếp lên iPhone. Muốn có file `.ipa` để cài bằng Sideloadly (Apple ID miễn phí), chạy workflow `ios-unsigned-ipa` và tải `app-unsigned.ipa`; widget sẽ không có dữ liệu vì Apple ID miễn phí không tạo được App Group. Nó dùng để xác nhận native app + extension compile được. Tác vụ này chưa được chạy từ môi trường Windows hiện tại.
 
 **Chuẩn bị bản cài iPhone**
 

@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 
 import '../data/study_repository.dart';
 import '../data/lesson_repository.dart';
 import '../domain/lesson.dart';
 import '../domain/phrase.dart';
+import '../services/backend_client.dart';
 import '../services/image_service.dart';
 import '../services/lesson_generator.dart';
 import '../services/widget_service.dart';
@@ -26,9 +28,23 @@ final imageSourceProvider = Provider<ImageSourceService>(
   (ref) => SystemImageSourceService(),
 );
 final imageStoreProvider = Provider<ImageStore>((ref) => AppImageStore());
-final lessonGeneratorProvider = Provider<LessonGenerator>(
-  (ref) => MockLessonGenerator(),
-);
+
+/// Base URL of the backend (HTTPS). Empty keeps the built-in sample
+/// generator, so a build without a backend still runs. Set it in
+/// dart_defines.json; it is a public address, not a secret.
+const backendUrl = String.fromEnvironment('BACKEND_URL');
+
+final tokenStoreProvider = Provider<TokenStore>((ref) => SecureTokenStore());
+final lessonGeneratorProvider = Provider<LessonGenerator>((ref) {
+  if (backendUrl.isEmpty) return MockLessonGenerator();
+  final client = http.Client();
+  ref.onDispose(client.close);
+  return RemoteLessonGenerator(
+    baseUrl: backendUrl,
+    tokens: ref.watch(tokenStoreProvider),
+    client: client,
+  );
+});
 
 class StudyState {
   const StudyState(

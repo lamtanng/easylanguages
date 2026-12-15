@@ -1,3 +1,4 @@
 {
-  "APP_GROUP_ID": "group.com.example.easylanguages"
+  "APP_GROUP_ID": "group.com.example.easylanguages",
+  "BACKEND_URL": ""
 }

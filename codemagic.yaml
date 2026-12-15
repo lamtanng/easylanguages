@@ -27,6 +27,32 @@ workflows:
       - build/ios/iphoneos/Runner.app
       - /tmp/xcodebuild_logs/*.log
 
+  ios-unsigned-ipa:
+    name: iPhone prototype - unsigned IPA for Sideloadly
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      flutter: 3.50.0
+      xcode: latest
+    scripts:
+      - name: Resolve locked dependencies
+        script: flutter pub get --enforce-lockfile
+      - name: Build the app and embedded widget without signing
+        script: flutter build ios --release --no-codesign --dart-define-from-file=dart_defines.json
+      - name: Package an IPA (built on macOS so zip paths are valid)
+        script: |
+          set -e
+          cd build/ios/iphoneos
+          rm -rf Payload app-unsigned.ipa
+          mkdir Payload
+          cp -R Runner.app Payload/
+          zip -qry app-unsigned.ipa Payload
+    artifacts:
+      # Sideloadly re-signs this with a free Apple ID. The widget needs an
+      # App Group, which free accounts cannot create, so it will stay empty.
+      - build/ios/iphoneos/app-unsigned.ipa
+      - /tmp/xcodebuild_logs/*.log
+
   ios-device:
     name: iPhone prototype - signed Ad Hoc build
     instance_type: mac_mini_m2

@@ -1,5 +1,41 @@
 import '../domain/lesson.dart';
 
+/// Daily allowance reported by the backend.
+class GeneratorQuota {
+  const GeneratorQuota({
+    required this.limit,
+    required this.used,
+    required this.remaining,
+    this.resetsAt,
+  });
+
+  final int limit;
+  final int used;
+  final int remaining;
+
+  /// When the allowance renews, if the backend said so.
+  final DateTime? resetsAt;
+}
+
+/// A failure the learner can understand. [message] is ready to show;
+/// [retryable] is false when trying the same photo again cannot help.
+class LessonGenerationException implements Exception {
+  const LessonGenerationException(
+    this.code,
+    this.message, {
+    this.retryable = true,
+    this.quota,
+  });
+
+  final String code;
+  final String message;
+  final bool retryable;
+  final GeneratorQuota? quota;
+
+  @override
+  String toString() => 'LessonGenerationException($code)';
+}
+
 /// Turns a confirmed photo into a lesson. The UI only depends on this
 /// interface and the product's own [Lesson] model, never on a provider's
 /// response format, so a real vision/LLM backend can be plugged in later.
@@ -12,6 +48,9 @@ abstract interface class LessonGenerator {
   /// Rebuilds only the paragraph for the objects that are still retained.
   /// It must not analyse the image again (spec US-09).
   Future<Lesson> regenerateParagraph(Lesson lesson);
+
+  /// Remaining daily allowance, or null when there is no limit to show.
+  Future<GeneratorQuota?> quota();
 }
 
 /// Prototype generator: ignores the photo and always returns the same sample
@@ -135,6 +174,9 @@ class MockLessonGenerator implements LessonGenerator {
     validateLesson(lesson);
     return lesson;
   }
+
+  @override
+  Future<GeneratorQuota?> quota() async => null;
 
   @override
   Future<Lesson> regenerateParagraph(Lesson lesson) async {
