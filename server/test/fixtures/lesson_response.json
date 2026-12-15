@@ -1,0 +1,109 @@
+{
+  "lesson": {
+    "objects": [
+      {
+        "id": "desk",
+        "word": "desk",
+        "wordMeaning": "bàn làm việc",
+        "wordIpa": "/desk/",
+        "box": {
+          "left": 0.04,
+          "top": 0.58,
+          "width": 0.92,
+          "height": 0.38
+        },
+        "phrases": [
+          {
+            "id": "at-my-desk",
+            "english": "at my desk",
+            "meaning": "ở bàn làm việc của tôi",
+            "ipa": "/æt maɪ desk/",
+            "focus": true
+          },
+          {
+            "id": "work-at-a-desk",
+            "english": "work at a desk",
+            "meaning": "làm việc ở bàn",
+            "ipa": "/wɜːrk æt ə desk/",
+            "focus": false
+          }
+        ]
+      },
+      {
+        "id": "laptop",
+        "word": "laptop",
+        "wordMeaning": "máy tính xách tay",
+        "wordIpa": "/ˈlæptɑːp/",
+        "box": {
+          "left": 0.28,
+          "top": 0.28,
+          "width": 0.36,
+          "height": 0.3
+        },
+        "phrases": [
+          {
+            "id": "use-my-laptop",
+            "english": "use my laptop",
+            "meaning": "dùng máy tính xách tay của tôi",
+            "ipa": "/juːz maɪ ˈlæptɑːp/",
+            "focus": true
+          },
+          {
+            "id": "open-my-laptop",
+            "english": "open my laptop",
+            "meaning": "mở máy tính xách tay của tôi",
+            "ipa": "/ˈoʊpən maɪ ˈlæptɑːp/",
+            "focus": false
+          }
+        ]
+      },
+      {
+        "id": "cup",
+        "word": "cup",
+        "wordMeaning": "tách",
+        "wordIpa": "/kʌp/",
+        "box": {
+          "left": 0.7,
+          "top": 0.36,
+          "width": 0.16,
+          "height": 0.22
+        },
+        "phrases": [
+          {
+            "id": "a-cup-of-tea",
+            "english": "a cup of tea",
+            "meaning": "một tách trà",
+            "ipa": "/ə kʌp əv tiː/",
+            "focus": true
+          },
+          {
+            "id": "drink-a-cup-of-tea",
+            "english": "drink a cup of tea",
+            "meaning": "uống một tách trà",
+            "ipa": "/drɪŋk ə kʌp əv tiː/",
+            "focus": false
+          }
+        ]
+      }
+    ],
+    "paragraph": {
+      "sentences": [
+        {
+          "english": "I sit at my desk in the morning.",
+          "vietnamese": "Buổi sáng, tôi ngồi ở bàn làm việc.",
+          "ipa": "/aɪ sɪt æt maɪ desk ɪn ðə ˈmɔːrnɪŋ/"
+        },
+        {
+          "english": "I use my laptop to check my emails.",
+          "vietnamese": "Tôi dùng máy tính để kiểm tra email.",
+          "ipa": "/aɪ juːz maɪ ˈlæptɑːp tuː tʃek maɪ ˈiːmeɪlz/"
+        },
+        {
+          "english": "I drink a cup of tea before I start working.",
+          "vietnamese": "Tôi uống một tách trà trước khi làm việc.",
+          "ipa": "/aɪ drɪŋk ə kʌp əv tiː bɪˈfɔːr aɪ stɑːrt ˈwɜːrkɪŋ/"
+        }
+      ]
+    }
+  }
+}

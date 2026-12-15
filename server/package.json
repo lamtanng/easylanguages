@@ -1,0 +1,30 @@
+{
+  "name": "easy-languages-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Backend for Easy Languages: turns a photo into a lesson through an OpenAI-compatible router (9Router).",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node --env-file-if-exists=.env dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "eval": "tsx eval/run.ts",
+    "fake-router": "tsx eval/fake-router.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.12",
+    "hono": "^5.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

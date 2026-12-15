@@ -1,0 +1,86 @@
+# Easy Languages — backend
+
+Nhận ảnh từ app, nhờ model AI (qua **9Router**, endpoint tương thích OpenAI) nhận diện đồ vật, tạo từ/cụm/đoạn văn, kiểm tra kết quả rồi trả về cho app. API key của router chỉ nằm ở server; app không bao giờ giữ nó.
+
+```
+iPhone app ──HTTPS──▶ server này ──mạng nội bộ──▶ 9Router ──▶ các model
+                      token · hạn mức · idempotency · kiểm tra JSON
+```
+
+## Chạy thử không cần model thật
+
+```sh
+cd server
+npm install
+npm run fake-router            # giả lập 9Router tại http://127.0.0.1:20128/v1
+cp .env.example .env           # sửa ROUTER_BASE_URL, ROUTER_API_KEY, VISION_MODEL (server tự đọc .env)
+npm run dev
+npm test                       # 50 test, không cần mạng
+```
+
+## Cấu hình (biến môi trường, xem `.env.example`)
+
+| Biến | Ý nghĩa |
+|---|---|
+| `ROUTER_BASE_URL`, `ROUTER_API_KEY` | Endpoint (có `/v1`) và key của 9Router. **Secret**, không commit |
+| `VISION_MODEL` | Tên model/combo cho bước đọc ảnh. **Chỉ gồm model vision**, nếu không router có thể xoay sang model không đọc được ảnh |
+| `TEXT_MODEL` | Model cho "tạo lại đoạn văn" (chỉ chữ). Mặc định bằng `VISION_MODEL` |
+| `LESSONS_PER_DAY` | Số bài tối đa mỗi bản cài mỗi ngày (mặc định 3) |
+| `PARAGRAPHS_PER_DAY` | Số lần tạo lại đoạn văn mỗi ngày (mặc định 10) |
+| `QUOTA_TIMEZONE` | Múi giờ chia ngày (mặc định `Asia/Ho_Chi_Minh`) |
+| `DAILY_GLOBAL_LIMIT` | **Trần cứng** số lần gọi model mỗi ngày cho toàn hệ thống, tính cả lần sửa và lần lỗi |
+| `REQUEST_TIMEOUT_MS` | Tổng thời gian cho một yêu cầu (mặc định 25000, nhỏ hơn timeout 30 giây của app) |
+| `MAX_IMAGE_BYTES`, `MAX_OBJECTS` | Giới hạn ảnh (mặc định 4 MB) và số đồ vật (tối đa 5) |
+| `TRUST_PROXY` | `true` chỉ khi chạy sau reverse proxy do bạn kiểm soát (dùng `X-Forwarded-For` cho giới hạn tốc độ) |
+
+## API
+
+Mọi endpoint `/v1/*` trả `Cache-Control: no-store`. Lỗi luôn có dạng `{"error": {"code", "message"}}`.
+
+| Endpoint | Việc |
+|---|---|
+| `POST /v1/installs` | Đăng ký bản cài. Trả `installId`, `token`, `quota`. App lưu `token` trong Keychain |
+| `GET /v1/quota` | `limit`, `used`, `remaining`, `resetsAt` (ISO), `timezone` |
+| `POST /v1/lessons` | `multipart/form-data`: `requestId` (8–64 ký tự `A-Za-z0-9_-`), `image` (JPEG/PNG). Trả `{requestId, lesson: {objects, paragraph}, quota}` |
+| `POST /v1/lessons/paragraph` | JSON `{requestId, objects: [{word, focusPhrase}]}` (1–5 vật). Chỉ gửi chữ, trả `{paragraph, quota}`. Không tốn lượt bài |
+| `GET /healthz` | Kiểm tra sống |
+
+Xác thực: `Authorization: Bearer <token>`.
+
+Mã lỗi: `unauthorized` 401 · `invalid_request` 400 · `invalid_image` 400/413 · `quota_exceeded` 429 (kèm `error.quota.resetsAt`) · `rate_limited` 429 · `in_progress` 409 · `no_objects` 422 (ảnh không có vật rõ ràng, không tốn lượt) · `invalid_content` 422 · `provider_error` 502 · `timeout` 504 · `service_busy` 503 (chạm trần `DAILY_GLOBAL_LIMIT`).
+
+Hình dạng `lesson` khớp mô hình `Lesson` của app (`lib/domain/lesson.dart`): khung chuẩn hóa 0..1 (`left, top, width, height` từ góc trên trái), 1–2 cụm mỗi vật, một cụm `focus`, id ổn định (slug) khớp `^[a-z0-9-]{1,64}$` để dùng cho deep link widget. File mẫu: `test/fixtures/lesson_response.json`.
+
+## Hành vi cần biết
+
+- **Idempotency:** gọi lại cùng `requestId` trả đúng kết quả cũ (giữ 24 giờ), không gọi model và không tốn lượt. Gửi trùng khi yêu cầu đầu còn chạy trả `409 in_progress`.
+- **Hạn mức:** chỉ bài tạo thành công mới tính. Yêu cầu đang chạy giữ chỗ nên bấm song song không vượt được giới hạn.
+- **Kiểm tra kết quả:** cùng luật với `validateLesson` của app. Sai thì **sửa tối đa một lần** (chỉ gửi chữ, không gửi lại ảnh), vẫn sai thì `invalid_content`. Kết quả hợp lệ về hình dạng **không chứng minh** tiếng Anh, nghĩa Việt hay IPA đúng.
+- **Ảnh:** bị xóa EXIF/GPS, comment, text chunk trước khi gửi cho bất kỳ model nào. Server **không lưu ảnh**; chỉ lưu JSON kết quả 24 giờ để phát lại. Ảnh vẫn đi qua 9Router tới nhà cung cấp model đang được chọn, nên chính sách riêng tư trong app phải khớp với các nhà cung cấp đó.
+- **Log:** mỗi sự kiện một dòng JSON (mã bản cài đã băm, model, token, độ trễ). Không ghi ảnh, nội dung bài hay token.
+- **Định danh:** token theo bản cài. Xóa app rồi cài lại sẽ có token mới và hạn mức mới, nên đây **không** phải bảo vệ chống lạm dụng đầy đủ. Trần `DAILY_GLOBAL_LIMIT` và giới hạn theo IP giảm thiểu rủi ro chi phí.
+- **Mức độ/giọng:** prompt cố định ở trình độ A1–A2 và IPA General American.
+- **IPA** do model sinh và chưa được đối chiếu từ điển; cần bước kiểm chứng riêng trước khi phát hành (spec mục 10.2).
+
+## Triển khai
+
+1. Đặt 9Router ở nơi **chỉ server này gọi được** (mạng nội bộ / firewall). Đặt key 9Router trong secret của nền tảng, không trong repo.
+2. Build và chạy bằng Docker (chưa được thử build trong môi trường phát triển hiện tại):
+   ```sh
+   docker build -t easylanguages-server server
+   docker run -p 8080:8080 -v el-data:/data --env-file server/.env easylanguages-server
+   ```
+3. Đặt sau HTTPS (reverse proxy hoặc nền tảng host). Chạy **một instance**: SQLite và bộ giới hạn tốc độ nằm trong bộ nhớ/tệp cục bộ.
+4. Kiểm tra: `curl https://<host>/healthz`, rồi chạy `npm run eval` với vài ảnh thật.
+
+## Đánh giá chất lượng (spec mục 18.2)
+
+```sh
+SERVER_URL=https://<host> npm run eval -- ./photos ./report.md
+```
+
+Script gửi từng ảnh trong thư mục và ghi báo cáo có ô tick cho người chấm: nhãn đúng, khung đạt IoU ≥ 0,5, cụm tự nhiên, IPA đúng, đoạn văn ổn. Nó không tự chấm đúng/sai. Cần đo riêng cho từng model nằm trong nhóm xoay của 9Router.
+
+## Cấu trúc
+
+`src/app.ts` routes · `service.ts` quota/idempotency/sửa lỗi · `router-client.ts` gọi 9Router · `validate.ts` luật kiểm tra · `prompts.ts` · `store.ts` SQLite (`node:sqlite`) · `image.ts` xóa metadata · `eval/` script chạy thử và đánh giá.

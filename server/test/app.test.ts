@@ -1,0 +1,328 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+import { RouterError, type CompletionRequest } from '../src/router-client.js';
+import {
+  exifSegment,
+  jpeg,
+  makeHarness,
+  sampleModelLesson,
+  sampleParagraph,
+} from './helpers.js';
+
+const json = async (res: Response) => (await res.json()) as Record<string, any>;
+
+const badParagraph = {
+  sentences: [{ english: 'I sit at my desk.', vietnamese: 'Tôi ngồi ở bàn.', ipa: '/aɪ sɪt/' }],
+};
+
+describe('installs and auth', () => {
+  it('registers an install and reports its quota', async () => {
+    const h = makeHarness([sampleModelLesson]);
+    const res = await h.app.request('/v1/installs', { method: 'POST' });
+    expect(res.status).toBe(201);
+    const body = await json(res);
+    expect(body.token).toContain(`${body.installId}.`);
+    expect(body.quota).toMatchObject({ limit: 3, used: 0, remaining: 3, timezone: 'Asia/Ho_Chi_Minh' });
+    expect(body.quota.resetsAt).toBe('2026-12-15T17:00:00.000Z');
+
+    const quota = await h.app.request('/v1/quota', {
+      headers: { authorization: `Bearer ${body.token}` },
+    });
+    expect(quota.status).toBe(200);
+  });
+
+  it('rejects missing and forged tokens', async () => {
+    const h = makeHarness([sampleModelLesson]);
+    expect((await h.app.request('/v1/quota')).status).toBe(401);
+    const forged = await h.app.request('/v1/quota', {
+      headers: { authorization: 'Bearer abc.def' },
+    });
+    expect(forged.status).toBe(401);
+    expect((await json(forged)).error.code).toBe('unauthorized');
+    const lesson = await h.postLesson('abc.def', 'request-0001');
+    expect(lesson.status).toBe(401);
+    expect(h.router.calls).toHaveLength(0);
+  });
+
+  it('limits registrations per network', async () => {
+    const h = makeHarness([sampleModelLesson]);
+    for (let i = 0; i < 10; i++) {
+      expect((await h.app.request('/v1/installs', { method: 'POST' })).status).toBe(201);
+    }
+    const res = await h.app.request('/v1/installs', { method: 'POST' });
+    expect(res.status).toBe(429);
+    expect((await json(res)).error.code).toBe('rate_limited');
+  });
+
+  it('serves a health check and a JSON 404', async () => {
+    const h = makeHarness([sampleModelLesson]);
+    expect(await json(await h.app.request('/healthz'))).toEqual({ ok: true });
+    const missing = await h.app.request('/nope');
+    expect(missing.status).toBe(404);
+  });
+});
+
+describe('POST /v1/lessons', () => {
+  it('creates a lesson, strips photo metadata and uses one quota slot', async () => {
+    const h = makeHarness([sampleModelLesson]);
+    const token = await h.install();
+    const res = await h.postLesson(token, 'request-0001', jpeg([exifSegment()]));
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(body.requestId).toBe('request-0001');
+    expect(body.lesson.objects.map((o: { id: string }) => o.id)).toEqual(['desk', 'laptop', 'cup']);
+    expect(body.lesson.objects[0].phrases[0]).toMatchObject({ id: 'at-my-desk', focus: true });
+    expect(body.quota).toMatchObject({ used: 1, remaining: 2 });
+
+    expect(h.router.calls).toHaveLength(1);
+    const call = h.router.calls[0] as CompletionRequest;
+    expect(call.model).toBe('vision-combo');
+    const user = call.messages.at(-1)!;
+    const parts = user.content as { type: string; image_url?: { url: string } }[];
+    const url = parts.find((p) => p.type === 'image_url')!.image_url!.url;
+    expect(url.startsWith('data:image/jpeg;base64,')).toBe(true);
+    const sent = Buffer.from(url.split(',')[1]!, 'base64');
+    expect(sent.includes(Buffer.from('GPS-LATITUDE'))).toBe(false);
+  });
+
+  it('matches the response contract fixture shared with the app', async () => {
+    const h = makeHarness([sampleModelLesson]);
+    const token = await h.install();
+    const body = await json(await h.postLesson(token, 'request-0001'));
+    const fixture = JSON.parse(
+      readFileSync(new URL('./fixtures/lesson_response.json', import.meta.url), 'utf8'),
+    );
+    expect(body.lesson).toEqual(fixture.lesson);
+  });
+
+  it('replays the same request without a model call or a new slot', async () => {
+    const h = makeHarness([sampleModelLesson]);
+    const token = await h.install();
+    const first = await json(await h.postLesson(token, 'request-0001'));
+    const second = await json(await h.postLesson(token, 'request-0001'));
+    expect(second.lesson).toEqual(first.lesson);
+    expect(second.quota).toMatchObject({ used: 1, remaining: 2 });
+    expect(h.router.calls).toHaveLength(1);
+  });
+
+  it('stops at the daily limit, before any model call, then resets next day', async () => {
+    const h = makeHarness([sampleModelLesson]);
+    const token = await h.install();
+    for (const id of ['request-0001', 'request-0002', 'request-0003']) {
+      expect((await h.postLesson(token, id)).status).toBe(200);
+    }
+    const blocked = await h.postLesson(token, 'request-0004');
+    expect(blocked.status).toBe(429);
+    const body = await json(blocked);
+    expect(body.error.code).toBe('quota_exceeded');
+    expect(body.error.quota).toMatchObject({ remaining: 0, resetsAt: '2026-12-15T17:00:00.000Z' });
+    expect(h.router.calls).toHaveLength(3);
+
+    h.setNow(new Date('2026-12-16T08:00:00+07:00'));
+    expect((await h.postLesson(token, 'request-0004')).status).toBe(200);
+  });
+
+  it('does not charge a failed attempt, and a retry with the same id works', async () => {
+    const h = makeHarness([new RouterError('upstream', 'down'), sampleModelLesson]);
+    const token = await h.install();
+    const failed = await h.postLesson(token, 'request-0001');
+    expect(failed.status).toBe(502);
+    expect((await json(failed)).error.code).toBe('provider_error');
+    expect(h.service.quota(h.store.authenticate(token)!)).toMatchObject({ used: 0, remaining: 3 });
+
+    const retry = await h.postLesson(token, 'request-0001');
+    expect(retry.status).toBe(200);
+    expect((await json(retry)).quota.used).toBe(1);
+  });
+
+  it('repairs invalid content once, without sending the photo again', async () => {
+    const wrong = structuredClone(sampleModelLesson);
+    wrong.paragraph.sentences = wrong.paragraph.sentences.slice(0, 1);
+    const h = makeHarness([wrong, sampleModelLesson]);
+    const token = await h.install();
+    const res = await h.postLesson(token, 'request-0001');
+    expect(res.status).toBe(200);
+    expect(h.router.calls).toHaveLength(2);
+    const repairCall = h.router.calls[1]!;
+    expect(JSON.stringify(repairCall.messages)).not.toContain('image_url');
+    expect(JSON.stringify(repairCall.messages)).toContain('use my laptop');
+  });
+
+  it('repairs text that is not JSON', async () => {
+    const h = makeHarness(['Sorry, I cannot do that.', sampleModelLesson]);
+    const token = await h.install();
+    expect((await h.postLesson(token, 'request-0001')).status).toBe(200);
+    expect(h.router.calls).toHaveLength(2);
+  });
+
+  it('gives up after one repair and does not charge the lesson', async () => {
+    const wrong = structuredClone(sampleModelLesson);
+    wrong.paragraph.sentences = wrong.paragraph.sentences.slice(0, 1);
+    const h = makeHarness([wrong]);
+    const token = await h.install();
+    const res = await h.postLesson(token, 'request-0001');
+    expect(res.status).toBe(422);
+    expect((await json(res)).error.code).toBe('invalid_content');
+    expect(h.router.calls).toHaveLength(2);
+    expect(h.service.quota(h.store.authenticate(token)!).used).toBe(0);
+  });
+
+  it('answers no_objects without a repair attempt', async () => {
+    const h = makeHarness([{ objects: [], paragraph: { sentences: [] } }]);
+    const token = await h.install();
+    const res = await h.postLesson(token, 'request-0001');
+    expect(res.status).toBe(422);
+    expect((await json(res)).error.code).toBe('no_objects');
+    expect(h.router.calls).toHaveLength(1);
+  });
+
+  it('times out slow models with 504', async () => {
+    const h = makeHarness(
+      [
+        (req: CompletionRequest) =>
+          new Promise((_, reject) =>
+            req.signal.addEventListener('abort', () =>
+              reject(new RouterError('timeout', 'slow')),
+            ),
+          ),
+      ],
+      { requestTimeoutMs: 1000 },
+    );
+    const token = await h.install();
+    const res = await h.postLesson(token, 'request-0001');
+    expect(res.status).toBe(504);
+    expect((await json(res)).error.code).toBe('timeout');
+  });
+
+  it('refuses a duplicate that is still running', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const h = makeHarness([
+      async () => {
+        await gate;
+        return { text: JSON.stringify(sampleModelLesson), model: 'm' };
+      },
+    ]);
+    const token = await h.install();
+    const first = h.postLesson(token, 'request-0001');
+    await new Promise((r) => setTimeout(r, 20));
+    const second = await h.postLesson(token, 'request-0001');
+    expect(second.status).toBe(409);
+    expect((await json(second)).error.code).toBe('in_progress');
+    release();
+    expect((await first).status).toBe(200);
+    expect(h.router.calls).toHaveLength(1);
+  });
+
+  it('cannot be pushed past the limit by parallel requests', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const h = makeHarness(
+      [
+        async () => {
+          await gate;
+          return { text: JSON.stringify(sampleModelLesson), model: 'm' };
+        },
+      ],
+      { lessonsPerDay: 2 },
+    );
+    const token = await h.install();
+    const running = ['request-0001', 'request-0002'].map((id) => h.postLesson(token, id));
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await h.postLesson(token, 'request-0003')).status).toBe(429);
+    release();
+    expect((await Promise.all(running)).map((r) => r.status)).toEqual([200, 200]);
+  });
+
+  it('enforces the global budget cap, repairs included', async () => {
+    const wrong = structuredClone(sampleModelLesson);
+    wrong.paragraph.sentences = [];
+    const h = makeHarness([wrong, sampleModelLesson], { dailyGlobalLimit: 1 });
+    const token = await h.install();
+    const res = await h.postLesson(token, 'request-0001');
+    expect(res.status).toBe(503);
+    expect((await json(res)).error.code).toBe('service_busy');
+    expect(h.router.calls).toHaveLength(1);
+    // Once the cap is hit no new request reaches the model at all.
+    expect((await h.postLesson(token, 'request-0002')).status).toBe(503);
+    expect(h.router.calls).toHaveLength(1);
+  });
+
+  it('rejects bad uploads before any model call', async () => {
+    const h = makeHarness([sampleModelLesson]);
+    const token = await h.install();
+
+    const notImage = await h.postLesson(token, 'request-0001', Buffer.from('hello world'));
+    expect(notImage.status).toBe(400);
+    expect((await json(notImage)).error.code).toBe('invalid_image');
+
+    const huge = await h.postLesson(token, 'request-0002', Buffer.concat([jpeg(), Buffer.alloc(150_000)]));
+    expect(huge.status).toBe(413);
+    expect((await json(huge)).error.code).toBe('invalid_image');
+
+    const badId = await h.postLesson(token, 'x');
+    expect(badId.status).toBe(400);
+    expect((await json(badId)).error.code).toBe('invalid_request');
+
+    const form = new FormData();
+    form.append('requestId', 'request-0003');
+    const noImage = await h.app.request('/v1/lessons', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: form,
+    });
+    expect(noImage.status).toBe(400);
+    expect(h.router.calls).toHaveLength(0);
+  });
+
+  it('does not leak internal details on unexpected errors', async () => {
+    const h = makeHarness([() => Promise.reject(new TypeError('secret detail'))]);
+    const token = await h.install();
+    const res = await h.postLesson(token, 'request-0001');
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(await json(res))).not.toContain('secret detail');
+    // The slot is released, so the learner can retry.
+    expect(h.service.quota(h.store.authenticate(token)!).used).toBe(0);
+  });
+});
+
+describe('POST /v1/lessons/paragraph', () => {
+  const body = (requestId: string) => ({
+    requestId,
+    objects: [
+      { word: 'desk', focusPhrase: 'at my desk' },
+      { word: 'cup', focusPhrase: 'a cup of tea' },
+    ],
+  });
+
+  it('writes a new paragraph from text only and leaves lesson quota alone', async () => {
+    const h = makeHarness([sampleParagraph]);
+    const token = await h.install();
+    const res = await h.postParagraph(token, body('request-0001'));
+    expect(res.status).toBe(200);
+    const data = await json(res);
+    expect(data.paragraph.sentences).toHaveLength(3);
+    expect(data.quota).toMatchObject({ used: 0, remaining: 3 });
+    const call = h.router.calls[0]!;
+    expect(call.model).toBe('text-combo');
+    expect(JSON.stringify(call.messages)).not.toContain('image_url');
+  });
+
+  it('repairs a paragraph that misses a focus phrase', async () => {
+    const h = makeHarness([badParagraph, sampleParagraph]);
+    const token = await h.install();
+    expect((await h.postParagraph(token, body('request-0001'))).status).toBe(200);
+    expect(h.router.calls).toHaveLength(2);
+  });
+
+  it('has its own small daily limit and validates input', async () => {
+    const h = makeHarness([sampleParagraph]);
+    const token = await h.install();
+    expect((await h.postParagraph(token, body('request-0001'))).status).toBe(200);
+    expect((await h.postParagraph(token, body('request-0002'))).status).toBe(200);
+    expect((await h.postParagraph(token, body('request-0003'))).status).toBe(429);
+    expect((await h.postParagraph(token, { requestId: 'short' })).status).toBe(400);
+    expect((await h.postParagraph(token, { requestId: 'request-0009', objects: [] })).status).toBe(400);
+  });
+});
