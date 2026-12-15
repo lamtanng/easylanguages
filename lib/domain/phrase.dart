@@ -1,3 +1,5 @@
+import 'lesson.dart';
+
 class Phrase {
   const Phrase({
     required this.id,
@@ -29,12 +31,14 @@ class StudyData {
     required this.slowSpeech,
     required this.preferredId,
     required this.selectionTime,
+    this.lessons = const [],
   });
 
   final List<Phrase> phrases;
   final bool slowSpeech;
   final String? preferredId;
   final DateTime selectionTime;
+  final List<Lesson> lessons;
 
   List<Phrase> get savedPhrases => phrases.where((p) => p.saved).toList();
 

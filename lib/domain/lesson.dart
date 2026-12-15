@@ -1,0 +1,326 @@
+import 'dart:convert';
+
+/// Position of an object inside the (orientation-normalised) photo.
+/// All values are fractions of the image size, so they survive resizing.
+class NormBox {
+  const NormBox(this.left, this.top, this.width, this.height);
+
+  final double left;
+  final double top;
+  final double width;
+  final double height;
+
+  bool get isValid =>
+      left >= 0 &&
+      top >= 0 &&
+      width > 0 &&
+      height > 0 &&
+      left + width <= 1.0001 &&
+      top + height <= 1.0001;
+}
+
+class LessonPhrase {
+  const LessonPhrase({
+    required this.id,
+    required this.english,
+    required this.meaning,
+    required this.ipa,
+    required this.focus,
+    required this.selected,
+  });
+
+  /// Stable slug, also used as the phrase id in the study library and in
+  /// widget deep links, so it must match `^[a-z0-9-]{1,64}$`.
+  final String id;
+  final String english;
+  final String meaning;
+  final String ipa;
+
+  /// The phrase that the paragraph is built around.
+  final bool focus;
+
+  /// Whether the learner chose it for study (and so for the widget).
+  final bool selected;
+
+  LessonPhrase copyWith({bool? selected}) => LessonPhrase(
+    id: id,
+    english: english,
+    meaning: meaning,
+    ipa: ipa,
+    focus: focus,
+    selected: selected ?? this.selected,
+  );
+}
+
+class LessonObject {
+  const LessonObject({
+    required this.id,
+    required this.word,
+    required this.wordMeaning,
+    required this.wordIpa,
+    required this.box,
+    required this.phrases,
+    this.retained = true,
+  });
+
+  final String id;
+  final String word;
+  final String wordMeaning;
+  final String wordIpa;
+  final NormBox box;
+  final List<LessonPhrase> phrases;
+  final bool retained;
+
+  LessonObject copyWith({bool? retained, List<LessonPhrase>? phrases}) =>
+      LessonObject(
+        id: id,
+        word: word,
+        wordMeaning: wordMeaning,
+        wordIpa: wordIpa,
+        box: box,
+        phrases: phrases ?? this.phrases,
+        retained: retained ?? this.retained,
+      );
+}
+
+class Sentence {
+  const Sentence({
+    required this.english,
+    required this.vietnamese,
+    required this.ipa,
+  });
+
+  final String english;
+  final String vietnamese;
+  final String ipa;
+
+  Map<String, String> toJson() => {
+    'english': english,
+    'vietnamese': vietnamese,
+    'ipa': ipa,
+  };
+
+  factory Sentence.fromJson(Map<String, Object?> json) => Sentence(
+    english: json['english']! as String,
+    vietnamese: json['vietnamese']! as String,
+    ipa: json['ipa']! as String,
+  );
+}
+
+class LessonParagraph {
+  const LessonParagraph(this.sentences);
+
+  final List<Sentence> sentences;
+
+  String get english => sentences.map((s) => s.english).join(' ');
+  String get vietnamese => sentences.map((s) => s.vietnamese).join(' ');
+
+  String toJsonString() =>
+      jsonEncode(sentences.map((s) => s.toJson()).toList());
+
+  factory LessonParagraph.fromJsonString(String raw) => LessonParagraph(
+    (jsonDecode(raw) as List)
+        .map((e) => Sentence.fromJson((e as Map).cast<String, Object?>()))
+        .toList(),
+  );
+}
+
+class Lesson {
+  const Lesson({
+    required this.id,
+    required this.requestId,
+    required this.imagePath,
+    required this.createdAt,
+    required this.objects,
+    required this.paragraph,
+    this.stale = false,
+  });
+
+  final String id;
+
+  /// Identifies one generation request; saving twice with the same value
+  /// never creates a second lesson.
+  final String requestId;
+  final String imagePath;
+  final DateTime createdAt;
+  final List<LessonObject> objects;
+  final LessonParagraph paragraph;
+
+  /// True when an object was removed and the paragraph no longer matches.
+  final bool stale;
+
+  List<LessonObject> get retainedObjects =>
+      objects.where((o) => o.retained).toList();
+
+  List<LessonPhrase> get selectedPhrases => [
+    for (final object in retainedObjects)
+      for (final phrase in object.phrases)
+        if (phrase.selected) phrase,
+  ];
+
+  LessonObject? objectById(String id) {
+    for (final object in objects) {
+      if (object.id == id) return object;
+    }
+    return null;
+  }
+
+  Lesson copyWith({
+    List<LessonObject>? objects,
+    LessonParagraph? paragraph,
+    bool? stale,
+  }) => Lesson(
+    id: id,
+    requestId: requestId,
+    imagePath: imagePath,
+    createdAt: createdAt,
+    objects: objects ?? this.objects,
+    paragraph: paragraph ?? this.paragraph,
+    stale: stale ?? this.stale,
+  );
+
+  /// Drops one object. The paragraph is kept but flagged as out of date when
+  /// it was written around that object's focus phrase (spec US-09).
+  Lesson removeObject(String objectId) {
+    final target = objectById(objectId);
+    if (target == null || !target.retained) return this;
+    final paragraphText = paragraph.english.toLowerCase();
+    final usedInParagraph = target.phrases.any(
+      (p) => p.focus && paragraphText.contains(p.english.toLowerCase()),
+    );
+    return copyWith(
+      objects: [
+        for (final o in objects)
+          o.id == objectId ? o.copyWith(retained: false) : o,
+      ],
+      stale: stale || usedInParagraph,
+    );
+  }
+
+  Lesson setSelected(String phraseId, bool selected) => copyWith(
+    objects: [
+      for (final o in objects)
+        o.copyWith(
+          phrases: [
+            for (final p in o.phrases)
+              p.id == phraseId ? p.copyWith(selected: selected) : p,
+          ],
+        ),
+    ],
+  );
+
+  /// Segments of the paragraph for rendering: focus phrases come back with
+  /// `bold == true`. Matching is case-insensitive on the learned form.
+  List<({String text, bool bold})> highlightedParagraph() {
+    final text = paragraph.english;
+    final phrases = [
+      for (final o in retainedObjects)
+        for (final p in o.phrases)
+          if (p.focus) p.english,
+    ];
+    if (phrases.isEmpty) return [(text: text, bold: false)];
+    final pattern = RegExp(
+      phrases.map(RegExp.escape).join('|'),
+      caseSensitive: false,
+    );
+    final result = <({String text, bool bold})>[];
+    var cursor = 0;
+    for (final match in pattern.allMatches(text)) {
+      if (match.start > cursor) {
+        result.add((text: text.substring(cursor, match.start), bold: false));
+      }
+      result.add((text: match.group(0)!, bold: true));
+      cursor = match.end;
+    }
+    if (cursor < text.length) {
+      result.add((text: text.substring(cursor), bold: false));
+    }
+    return result;
+  }
+}
+
+class InvalidLessonException implements Exception {
+  const InvalidLessonException(this.problems);
+  final List<String> problems;
+
+  @override
+  String toString() => 'InvalidLessonException: ${problems.join('; ')}';
+}
+
+final _idPattern = RegExp(r'^[a-z0-9-]{1,64}$');
+
+String slugify(String text) {
+  final slug = text
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '');
+  return slug.length > 64 ? slug.substring(0, 64) : slug;
+}
+
+/// Checks a generated lesson before it is shown (spec 10.2). A schema-valid
+/// answer is not proof that the English or IPA is right; that needs a
+/// separate language review.
+List<String> lessonProblems(Lesson lesson, {int maxObjects = 5}) {
+  final problems = <String>[];
+  final objects = lesson.retainedObjects;
+  if (objects.isEmpty) problems.add('Không có đồ vật nào.');
+  if (objects.length > maxObjects) {
+    problems.add('Có hơn $maxObjects đồ vật.');
+  }
+  final paragraphText = lesson.paragraph.english.toLowerCase();
+  final seenPhrases = <String>{};
+  final seenObjects = <String>{};
+  for (final object in objects) {
+    if (!seenObjects.add(object.id)) {
+      problems.add('Trùng mã đồ vật ${object.id}.');
+    }
+    if (object.word.trim().isEmpty ||
+        object.wordMeaning.trim().isEmpty ||
+        object.wordIpa.trim().isEmpty) {
+      problems.add('Đồ vật ${object.id} thiếu từ, nghĩa hoặc IPA.');
+    }
+    if (!object.box.isValid) {
+      problems.add('Khung của ${object.id} nằm ngoài ảnh.');
+    }
+    if (object.phrases.isEmpty || object.phrases.length > 2) {
+      problems.add('Đồ vật ${object.id} phải có 1 đến 2 cụm.');
+    }
+    if (!object.phrases.any((p) => p.focus)) {
+      problems.add('Đồ vật ${object.id} chưa có cụm trọng tâm.');
+    }
+    for (final phrase in object.phrases) {
+      if (!_idPattern.hasMatch(phrase.id)) {
+        problems.add('Mã cụm "${phrase.id}" không hợp lệ.');
+      }
+      if (!seenPhrases.add(phrase.id)) {
+        problems.add('Cụm "${phrase.id}" bị trùng.');
+      }
+      if (phrase.english.trim().isEmpty ||
+          phrase.meaning.trim().isEmpty ||
+          phrase.ipa.trim().isEmpty) {
+        problems.add('Cụm "${phrase.id}" thiếu nội dung.');
+      }
+      if (phrase.focus &&
+          !paragraphText.contains(phrase.english.toLowerCase())) {
+        problems.add('Đoạn văn thiếu cụm trọng tâm "${phrase.english}".');
+      }
+    }
+  }
+  final sentences = lesson.paragraph.sentences;
+  if (sentences.isEmpty || sentences.length > 6) {
+    problems.add('Đoạn văn phải có từ 1 đến 6 câu.');
+  }
+  for (final sentence in sentences) {
+    if (sentence.english.trim().isEmpty ||
+        sentence.vietnamese.trim().isEmpty ||
+        sentence.ipa.trim().isEmpty) {
+      problems.add('Một câu trong đoạn văn thiếu bản dịch hoặc IPA.');
+    }
+  }
+  return problems;
+}
+
+void validateLesson(Lesson lesson) {
+  final problems = lessonProblems(lesson);
+  if (problems.isNotEmpty) throw InvalidLessonException(problems);
+}

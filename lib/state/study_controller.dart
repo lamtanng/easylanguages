@@ -1,7 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/study_repository.dart';
+import '../data/lesson_repository.dart';
+import '../domain/lesson.dart';
 import '../domain/phrase.dart';
+import '../services/image_service.dart';
+import '../services/lesson_generator.dart';
 import '../services/widget_service.dart';
 import '../services/speech_service.dart';
 
@@ -16,6 +20,14 @@ final widgetServiceProvider = Provider<WidgetService>(
 );
 final speechServiceProvider = Provider<SpeechService>(
   (ref) => DeviceSpeechService(),
+);
+
+final imageSourceProvider = Provider<ImageSourceService>(
+  (ref) => SystemImageSourceService(),
+);
+final imageStoreProvider = Provider<ImageStore>((ref) => AppImageStore());
+final lessonGeneratorProvider = Provider<LessonGenerator>(
+  (ref) => MockLessonGenerator(),
 );
 
 class StudyState {
@@ -52,9 +64,11 @@ class StudyController extends AsyncNotifier<StudyState> {
     }
   }
 
-  Future<void> _change(Future<void> Function(StudyRepository) operation) async {
+  /// Runs one write, reloads and republishes. Returns true only when the
+  /// local write succeeded; widget problems are reported separately.
+  Future<bool> _change(Future<void> Function(StudyRepository) operation) async {
     final current = state.asData?.value;
-    if (current == null || current.busy) return;
+    if (current == null || current.busy) return false;
     state = AsyncData(
       StudyState(current.data, busy: true, widgetError: current.widgetError),
     );
@@ -66,6 +80,7 @@ class StudyController extends AsyncNotifier<StudyState> {
       if (ref.mounted) {
         state = AsyncData(StudyState(data, widgetError: widgetError));
       }
+      return true;
     } catch (_) {
       if (ref.mounted) {
         state = AsyncData(
@@ -76,7 +91,29 @@ class StudyController extends AsyncNotifier<StudyState> {
           ),
         );
       }
+      return false;
     }
+  }
+
+  /// Saves a lesson (its photo must already be in app storage). Idempotent
+  /// for one request id. Returns true only after the data is really stored.
+  Future<bool> saveLesson(Lesson lesson) =>
+      _change((repository) => repository.saveLesson(lesson));
+
+  Future<bool> deleteLesson(String lessonId) async {
+    String? image;
+    final ok = await _change((repository) async {
+      image = await repository.deleteLesson(lessonId);
+    });
+    final path = image;
+    if (ok && path != null) {
+      try {
+        await ref.read(imageStoreProvider).delete(path);
+      } catch (_) {
+        // An orphaned photo is harmless; the lesson itself is gone.
+      }
+    }
+    return ok;
   }
 
   Future<void> setSaved(String id, bool saved) =>

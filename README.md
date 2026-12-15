@@ -4,7 +4,9 @@ Bản thử gồm 3 cụm có nghĩa Việt và IPA, phát âm giọng Mỹ thư
 
 App dùng Flutter/Riverpod/go_router. Widget iOS là target SwiftUI/WidgetKit thật, được nhúng vào Runner, chia sẻ snapshot JSON có version qua App Group. Widget có màn hình khóa dạng chữ nhật và home-screen dạng nhỏ; lịch đề nghị luân phiên 8 giờ một cụm, do iOS quyết định thời điểm thực hiện. Android chạy phần app; bản thử này chưa có widget Android.
 
-Đây là prototype để kiểm chứng lưu dữ liệu, TTS, widget và workflow build. Camera, tạo bài AI, Supabase và daily set theo ngày của sản phẩm chưa thuộc bản thử này. Nội dung mẫu chưa phải bộ dữ liệu phát hành đã có người duyệt ngôn ngữ.
+Đây là prototype để kiểm chứng lưu dữ liệu, TTS, widget và workflow build. **Chuỗi bài từ ảnh** đã có phần giao diện và lưu trữ: chụp/chọn ảnh → xem trước → "Tạo bài học" → ảnh có nhãn chạm được, thẻ từ + 2 cụm, đoạn văn (in đậm cụm trọng tâm, dịch và IPA thu gọn, nghe cả đoạn) → bỏ đồ vật sai và tạo lại đoạn văn → chọn cụm và lưu → thư viện bài học. Cụm đã chọn vào bộ cụm đã lưu nên widget dùng được ngay.
+
+**Giới hạn quan trọng:** chưa có AI thật. `MockLessonGenerator` (`lib/services/lesson_generator.dart`) luôn trả cùng một bài mẫu (desk/laptop/cup) bất kể ảnh, và app có ghi chú rõ điều này. Nhà cung cấp thật cần cài đặt `LessonGenerator` và đổi `lessonGeneratorProvider`. Backend giữ API key, hạn mức lượt tạo, daily set theo ngày, tìm kiếm không dấu và onboarding chưa thuộc bản thử này. Nội dung mẫu chưa phải bộ dữ liệu phát hành đã có người duyệt ngôn ngữ.
 
 Kiểm tra đã chạy trên Windows ngày 17/11/2026: `flutter analyze` không có lỗi/cảnh báo; 9 test đều qua, gồm mở lại database thật, trạng thái lưu, lỗi lưu/widget, contract snapshot, deep link và bố cục chữ lớn. Cấu trúc target Xcode, 10 file XML iOS và YAML Codemagic cũng đã được parse/kiểm tra. Chưa compile Swift/Xcode, chạy workflow cloud hoặc nghiệm thu TTS/widget trên iPhone; chưa có IPA được ký.
 
@@ -71,6 +73,7 @@ Mở `ios/Runner.xcworkspace` trong Xcode để chọn Development Team cho cả
 
 **Nghiệm thu trên iPhone**
 
+- Tạo bài từ ảnh (cần máy thật): "Tạo bài từ ảnh" → Chụp ảnh, cấp quyền camera khi được hỏi. Thử từ chối quyền: app phải giải thích và cho chọn ảnh có sẵn. Thử chụp ngang/dọc rồi kiểm tra các khung nhãn nằm đúng vị trí trong ảnh. Lưu bài, tắt hẳn app, mở lại: bài và ảnh vẫn còn trong tab "Bài học". Nội dung bài là mẫu cố định.
 - Mở app: thấy 3 cụm mẫu; không tự phát âm.
 - Nghe từng cụm; chọn cụm khác thì dừng cụm trước. Kiểm tra thường/chậm, silent mode và khi đưa app về nền. Thiếu voice en-US phải báo rõ; offline audio phụ thuộc voice có sẵn.
 - Bỏ lưu một cụm, đổi tốc độ nghe, tắt/mở app: lựa chọn vẫn giữ.
@@ -96,6 +99,10 @@ Test này chỉ kiểm tra app mở database thật và điều hướng tới h
 - `lib/state/study_controller.dart`: trạng thái UI, phân biệt lỗi lưu với lỗi widget.
 - `lib/services/`: TTS và cầu nối home_widget.
 - `lib/ui/screens.dart`: danh sách cụm, chi tiết, hướng dẫn widget, trạng thái rỗng/lỗi.
+- `lib/ui/lesson_screens.dart`, `lib/state/lesson_controller.dart`: luồng tạo bài từ ảnh, chi tiết bài, thư viện.
+- `lib/domain/lesson.dart`: mô hình bài học và bộ kiểm tra nội dung AI trước khi hiển thị.
+- `lib/data/lesson_repository.dart`: bảng bài học (schema v2, có migration từ v1), lưu một transaction, xóa giữ cụm còn dùng.
+- `lib/services/image_service.dart`: camera/thư viện ảnh (`image_picker`) và lưu ảnh vào thư mục app.
 - `ios/PhraseWidget/`: UI WidgetKit, đọc snapshot, timeline và URL mở app.
 - `test/fixtures/widget_snapshot.json`: contract chung được kiểm tra từ cả Dart và Swift.
 - `codemagic.yaml`: workflow unsigned verification và signed Ad Hoc.

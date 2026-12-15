@@ -33,6 +33,10 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Easy Languages dùng camera để chụp đồ vật bạn muốn học từ vựng. Ảnh chỉ được dùng khi bạn xác nhận tạo bài học.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Easy Languages cần đọc ảnh bạn chọn để tạo bài học từ vựng.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

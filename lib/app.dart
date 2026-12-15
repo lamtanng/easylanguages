@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import 'domain/phrase.dart';
 import 'state/study_controller.dart';
+import 'ui/lesson_screens.dart';
 import 'ui/screens.dart';
 
 class EasyLanguagesApp extends ConsumerStatefulWidget {
@@ -28,6 +29,13 @@ class _EasyLanguagesAppState extends ConsumerState<EasyLanguagesApp>
       routes: [
         GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
         GoRoute(path: '/widget', builder: (_, _) => const WidgetScreen()),
+        GoRoute(path: '/create', builder: (_, _) => const CreateLessonScreen()),
+        GoRoute(path: '/library', builder: (_, _) => const LibraryScreen()),
+        GoRoute(
+          path: '/lesson/:id',
+          builder: (_, state) =>
+              LessonDetailScreen(id: state.pathParameters['id']!),
+        ),
         GoRoute(
           path: '/phrase/:id',
           builder: (_, state) => PhraseScreen(id: state.pathParameters['id']!),

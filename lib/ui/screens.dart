@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../domain/phrase.dart';
+import '../state/lesson_controller.dart';
 import '../state/study_controller.dart';
 
 class StudyBody extends ConsumerWidget {
@@ -117,6 +118,15 @@ class HomeScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 24),
+            FilledButton.icon(
+              onPressed: () {
+                ref.read(createLessonProvider.notifier).reset();
+                context.push('/create');
+              },
+              icon: const Icon(Icons.add_a_photo_outlined),
+              label: const Text('Tạo bài từ ảnh'),
+            ),
+            const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
@@ -302,7 +312,12 @@ class PlayingPhrase extends Notifier<String?> {
     }
   }
 
-  Future<String?> toggle(Phrase phrase, bool slow) async {
+  Future<String?> toggle(Phrase phrase, bool slow) =>
+      toggleText(phrase.id, phrase.english, slow);
+
+  /// Plays [text] under [key]; pressing the same key again stops it, and
+  /// starting another key stops the one before.
+  Future<String?> toggleText(String key, String text, bool slow) async {
     final previous = state;
     final revision = ++_revision;
     state = null;
@@ -310,9 +325,9 @@ class PlayingPhrase extends Notifier<String?> {
     try {
       await service.stop();
       if (revision != _revision || !ref.mounted) return null;
-      if (previous == phrase.id) return null;
-      state = phrase.id;
-      await service.speak(phrase.english, slow: slow);
+      if (previous == key) return null;
+      state = key;
+      await service.speak(text, slow: slow);
     } catch (error) {
       if (revision == _revision) {
         return error is StateError
@@ -423,7 +438,7 @@ class WidgetScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
     appBar: AppBar(title: const Text('Một cụm ngoài màn hình')),
-    bottomNavigationBar: const AppNavigation(index: 1),
+    bottomNavigationBar: const AppNavigation(index: 2),
     body: SafeArea(
       child: StudyBody(
         builder: (state) {
@@ -638,12 +653,18 @@ class AppNavigation extends StatelessWidget {
   @override
   Widget build(BuildContext context) => NavigationBar(
     selectedIndex: index,
-    onDestinationSelected: (value) => context.go(value == 0 ? '/' : '/widget'),
+    onDestinationSelected: (value) =>
+        context.go(const ['/', '/library', '/widget'][value]),
     destinations: const [
       NavigationDestination(
         icon: Icon(Icons.auto_stories_outlined),
         selectedIcon: Icon(Icons.auto_stories),
         label: 'Cụm của bạn',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.photo_library_outlined),
+        selectedIcon: Icon(Icons.photo_library),
+        label: 'Bài học',
       ),
       NavigationDestination(
         icon: Icon(Icons.widgets_outlined),

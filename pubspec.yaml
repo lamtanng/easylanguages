@@ -20,6 +20,8 @@ dependencies:
   path_provider: ^2.1.5
   flutter_tts: ^4.2.3
   home_widget: ^0.10.0
+  image_picker: ^1.2.0
+  url_launcher: ^6.3.0
 
 dev_dependencies:
   flutter_test:

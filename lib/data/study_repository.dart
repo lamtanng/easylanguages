@@ -6,6 +6,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import '../domain/phrase.dart';
+import 'lesson_repository.dart';
 
 // Explicit SQL keeps this small prototype free of generated source files.
 // Drift still provides connections, transactions and versioned migrations.
@@ -22,7 +23,7 @@ class StudyDatabase extends GeneratedDatabase {
   );
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -41,7 +42,8 @@ class StudyDatabase extends GeneratedDatabase {
           ipa TEXT NOT NULL,
           context TEXT NOT NULL,
           saved INTEGER NOT NULL DEFAULT 1 CHECK(saved IN (0, 1)),
-          position INTEGER NOT NULL
+          position INTEGER NOT NULL,
+          origin TEXT NOT NULL DEFAULT 'sample'
         )
       ''');
       await customStatement('''
@@ -86,6 +88,20 @@ class StudyDatabase extends GeneratedDatabase {
         'INSERT INTO preferences (id, preferred_id, selected_at) VALUES (1, ?, ?)',
         ['at-my-desk', DateTime.now().millisecondsSinceEpoch],
       );
+      for (final statement in lessonTableStatements) {
+        await customStatement(statement);
+      }
+    },
+    onUpgrade: (_, from, to) async {
+      if (from < 2) {
+        // Keeps every phrase and preference saved by the first prototype.
+        await customStatement(
+          "ALTER TABLE phrases ADD COLUMN origin TEXT NOT NULL DEFAULT 'sample'",
+        );
+        for (final statement in lessonTableStatements) {
+          await customStatement(statement);
+        }
+      }
     },
   );
 }
@@ -119,6 +135,7 @@ class StudyRepository {
       selectionTime: DateTime.fromMillisecondsSinceEpoch(
         preferences.read<int>('selected_at'),
       ),
+      lessons: await loadLessons(),
     );
   });
 
