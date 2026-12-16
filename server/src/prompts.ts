@@ -1,4 +1,73 @@
 import type { ChatMessage } from './router-client.js';
+import type { ModelLesson } from './schema.js';
+
+/**
+ * Shown to the model as the exact output format. It is data, not prose, so a
+ * test can prove it passes the same checks as a real answer. The objects are
+ * deliberately unlike the usual photos so the model does not copy them.
+ */
+export const EXAMPLE_LESSON: ModelLesson = {
+  objects: [
+    {
+      word: 'lamp',
+      wordMeaning: 'đèn bàn',
+      wordIpa: '/læmp/',
+      box: { left: 0.08, top: 0.12, width: 0.18, height: 0.34 },
+      phrases: [
+        { english: 'turn on the lamp', meaning: 'bật đèn', ipa: '/tɜːrn ɑːn ðə læmp/', focus: true },
+        { english: 'a small lamp', meaning: 'một cái đèn nhỏ', ipa: '/ə smɔːl læmp/', focus: false },
+      ],
+    },
+    {
+      word: 'sofa',
+      wordMeaning: 'ghế sofa',
+      wordIpa: '/ˈsoʊfə/',
+      box: { left: 0.3, top: 0.45, width: 0.6, height: 0.4 },
+      phrases: [
+        { english: 'sit on the sofa', meaning: 'ngồi trên ghế sofa', ipa: '/sɪt ɑːn ðə ˈsoʊfə/', focus: true },
+        { english: 'a soft sofa', meaning: 'một cái ghế sofa mềm', ipa: '/ə sɔːft ˈsoʊfə/', focus: false },
+      ],
+    },
+    {
+      word: 'plant',
+      wordMeaning: 'cây cảnh',
+      wordIpa: '/plænt/',
+      box: { left: 0.78, top: 0.3, width: 0.15, height: 0.4 },
+      phrases: [
+        { english: 'water the plant', meaning: 'tưới cây', ipa: '/ˈwɔːtər ðə plænt/', focus: true },
+        { english: 'a green plant', meaning: 'một cây xanh', ipa: '/ə ɡriːn plænt/', focus: false },
+      ],
+    },
+  ],
+  paragraph: {
+    sentences: [
+      {
+        english: 'I turn on the lamp in the evening.',
+        vietnamese: 'Buổi tối, tôi bật đèn.',
+        ipa: '/aɪ tɜːrn ɑːn ðə læmp ɪn ðiː ˈiːvnɪŋ/',
+      },
+      {
+        english: 'Then I sit on the sofa and read.',
+        vietnamese: 'Sau đó tôi ngồi trên ghế sofa và đọc sách.',
+        ipa: '/ðen aɪ sɪt ɑːn ðə ˈsoʊfə ænd riːd/',
+      },
+      {
+        english: 'Before bed, I water the plant.',
+        vietnamese: 'Trước khi ngủ, tôi tưới cây.',
+        ipa: '/bɪˈfɔːr bed aɪ ˈwɔːtər ðə plænt/',
+      },
+    ],
+  },
+};
+
+/** What the paragraph step receives for the example lesson. */
+export const EXAMPLE_PARAGRAPH_INPUT = EXAMPLE_LESSON.objects.map((o) => ({
+  word: o.word,
+  focusPhrase: o.phrases.find((p) => p.focus)!.english,
+}));
+
+const EXAMPLE_NOTE =
+  'The example shows the exact JSON shape only. Its objects and sentences are an illustration: never copy them, describe the real photo.';
 
 const SHARED_RULES = `
 - Learners are Vietnamese speakers at CEFR A1-A2. Use common words and simple grammar.
@@ -28,6 +97,10 @@ Paragraph:
 - For each sentence give "english", a natural Vietnamese "vietnamese" translation, and "ipa" for the whole sentence.
 
 If no suitable object is clearly visible, return "objects": [] and "sentences": [].
+
+${EXAMPLE_NOTE}
+Example output:
+${JSON.stringify(EXAMPLE_LESSON)}
 ${SHARED_RULES}`;
 }
 
@@ -52,6 +125,10 @@ You get a list of objects, each with one focus phrase.
 - Copy each focus phrase character for character. Never change its verb form or add words inside it (for "sit on a stool", do not write "sits on a stool" or "sitting on a stool"). Write the paragraph in the first person ("I ...") or with "you" / "let's", so that base-form verbs such as "sit on a stool" or "wear a helmet" fit as written. Before answering, check every focus phrase appears verbatim in the text.
 - Do not state guesses as facts (jobs, relationships, intentions).
 - For each sentence give "sentences[].english", "sentences[].vietnamese" (natural translation) and "sentences[].ipa".
+
+${EXAMPLE_NOTE}
+Example input: ${JSON.stringify(EXAMPLE_PARAGRAPH_INPUT)}
+Example output: ${JSON.stringify(EXAMPLE_LESSON.paragraph)}
 ${SHARED_RULES}`;
 
 export function paragraphUserMessage(
