@@ -84,7 +84,10 @@ void main() {
         'use-my-laptop',
         'a-cup-of-tea',
       ]);
-      expect(lesson.objects.first.box.width, closeTo(0.92, 1e-9));
+      expect(
+        lesson.objects.first.box.width,
+        closeTo(0.16, 1e-9),
+      ); // square around the server point
       expect(lesson.paragraph.sentences, hasLength(3));
     },
   );

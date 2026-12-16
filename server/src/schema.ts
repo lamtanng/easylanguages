@@ -10,12 +10,9 @@ export const ModelLessonSchema = z.object({
       word: text,
       wordMeaning: text,
       wordIpa: text,
-      box: z.object({
-        left: z.number(),
-        top: z.number(),
-        width: z.number(),
-        height: z.number(),
-      }),
+      // One point on the object, as fractions of the image (not a box:
+      // pointing is easier for a model and forgives small errors).
+      point: z.object({ x: z.number(), y: z.number() }),
       phrases: z.array(
         z.object({
           english: text,
@@ -40,6 +37,12 @@ export type ModelParagraph = z.infer<typeof ModelParagraphSchema>;
 // The response contract with the app: same shape as the app's Lesson model
 // (normalised boxes, two phrases per object, one focus phrase per object),
 // plus stable ids. Photo, createdAt and selection are client-side concerns.
+/** Where the model says the object is: fractions of the image, top-left origin. */
+export interface Point {
+  x: number;
+  y: number;
+}
+/** Small square around the point, kept so apps that still draw boxes keep working. */
 export interface Box {
   left: number;
   top: number;
@@ -58,6 +61,8 @@ export interface LessonObject {
   word: string;
   wordMeaning: string;
   wordIpa: string;
+  point: Point;
+  /** Derived from point; not a detection. */
   box: Box;
   phrases: LessonPhrase[];
 }

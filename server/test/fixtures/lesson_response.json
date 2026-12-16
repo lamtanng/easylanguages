@@ -6,11 +6,15 @@
         "word": "desk",
         "wordMeaning": "bàn làm việc",
         "wordIpa": "/desk/",
+        "point": {
+          "x": 0.5,
+          "y": 0.77
+        },
         "box": {
-          "left": 0.04,
-          "top": 0.58,
-          "width": 0.92,
-          "height": 0.38
+          "left": 0.42,
+          "top": 0.69,
+          "width": 0.16,
+          "height": 0.16
         },
         "phrases": [
           {
@@ -34,11 +38,15 @@
         "word": "laptop",
         "wordMeaning": "máy tính xách tay",
         "wordIpa": "/ˈlæptɑːp/",
+        "point": {
+          "x": 0.46,
+          "y": 0.43
+        },
         "box": {
-          "left": 0.28,
-          "top": 0.28,
-          "width": 0.36,
-          "height": 0.3
+          "left": 0.38,
+          "top": 0.35,
+          "width": 0.16,
+          "height": 0.16
         },
         "phrases": [
           {
@@ -62,11 +70,15 @@
         "word": "cup",
         "wordMeaning": "tách",
         "wordIpa": "/kʌp/",
+        "point": {
+          "x": 0.78,
+          "y": 0.47
+        },
         "box": {
           "left": 0.7,
-          "top": 0.36,
+          "top": 0.39,
           "width": 0.16,
-          "height": 0.22
+          "height": 0.16
         },
         "phrases": [
           {

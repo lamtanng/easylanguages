@@ -35,7 +35,7 @@ export const sampleModelLesson: ModelLesson = {
       word: 'desk',
       wordMeaning: 'bàn làm việc',
       wordIpa: '/desk/',
-      box: { left: 0.04, top: 0.58, width: 0.92, height: 0.38 },
+      point: { x: 0.5, y: 0.77 },
       phrases: [
         { english: 'at my desk', meaning: 'ở bàn làm việc của tôi', ipa: '/æt maɪ desk/', focus: true },
         { english: 'work at a desk', meaning: 'làm việc ở bàn', ipa: '/wɜːrk æt ə desk/', focus: false },
@@ -45,7 +45,7 @@ export const sampleModelLesson: ModelLesson = {
       word: 'laptop',
       wordMeaning: 'máy tính xách tay',
       wordIpa: '/ˈlæptɑːp/',
-      box: { left: 0.28, top: 0.28, width: 0.36, height: 0.3 },
+      point: { x: 0.46, y: 0.43 },
       phrases: [
         { english: 'use my laptop', meaning: 'dùng máy tính xách tay của tôi', ipa: '/juːz maɪ ˈlæptɑːp/', focus: true },
         { english: 'open my laptop', meaning: 'mở máy tính xách tay của tôi', ipa: '/ˈoʊpən maɪ ˈlæptɑːp/', focus: false },
@@ -55,7 +55,7 @@ export const sampleModelLesson: ModelLesson = {
       word: 'cup',
       wordMeaning: 'tách',
       wordIpa: '/kʌp/',
-      box: { left: 0.7, top: 0.36, width: 0.16, height: 0.22 },
+      point: { x: 0.78, y: 0.47 },
       phrases: [
         { english: 'a cup of tea', meaning: 'một tách trà', ipa: '/ə kʌp əv tiː/', focus: true },
         { english: 'drink a cup of tea', meaning: 'uống một tách trà', ipa: '/drɪŋk ə kʌp əv tiː/', focus: false },

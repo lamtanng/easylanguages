@@ -1,0 +1,96 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Gán khung đồ vật cho eval</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; max-width: 900px; }
+  canvas { border: 1px solid #888; cursor: crosshair; max-width: 100%; touch-action: none; }
+  button, input { font: inherit; padding: 4px 8px; }
+  li { margin: 2px 0; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+</style>
+<h3>Gán khung đồ vật cho <code>npm run eval</code></h3>
+<p>
+  Chọn các ảnh thử (đúng các tệp trong <code>server/photos</code>). Kéo chuột để vẽ một khung quanh
+  đồ vật, gõ tên tiếng Anh <b>đúng như model trả về</b> (ví dụ <code>stool</code>), bấm Thêm. Xong
+  thì bấm Tải labels.json và lưu vào <code>server/photos/labels.json</code>. Trang chạy trên máy
+  bạn, ảnh không được gửi đi đâu.
+</p>
+<div class="row"><input id="files" type="file" accept="image/*" multiple /></div>
+<div class="row">
+  <button id="prev">◀</button><b id="name">(chưa chọn ảnh)</b><button id="next">▶</button>
+  <input id="word" placeholder="tên đồ vật, ví dụ stool" />
+  <button id="add">Thêm khung</button>
+  <button id="undo">Xóa khung cuối</button>
+  <button id="save">Tải labels.json</button>
+</div>
+<canvas id="c" width="800" height="500"></canvas>
+<ul id="list"></ul>
+<script>
+  const labels = {}; // file name -> [{word, box:[l,t,w,h]}]
+  let images = [], index = 0, img = null, drag = null, pending = null;
+  const c = document.getElementById('c'), g = c.getContext('2d');
+  const $ = (id) => document.getElementById(id);
+
+  $('files').onchange = (e) => {
+    images = [...e.target.files].sort((a, b) => a.name.localeCompare(b.name));
+    index = 0; show();
+  };
+  $('prev').onclick = () => { if (index > 0) { index--; show(); } };
+  $('next').onclick = () => { if (index < images.length - 1) { index++; show(); } };
+
+  function show() {
+    pending = null;
+    if (!images.length) return;
+    const file = images[index];
+    $('name').textContent = `${file.name} (${index + 1}/${images.length})`;
+    img = new Image();
+    img.onload = () => {
+      const scale = Math.min(800 / img.width, 600 / img.height, 1);
+      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      draw();
+    };
+    img.src = URL.createObjectURL(file);
+    renderList();
+  }
+  function box(b, color) {
+    g.strokeStyle = color; g.lineWidth = 2;
+    g.strokeRect(b[0] * c.width, b[1] * c.height, b[2] * c.width, b[3] * c.height);
+  }
+  function draw() {
+    g.drawImage(img, 0, 0, c.width, c.height);
+    const file = images[index].name;
+    for (const l of labels[file] ?? []) {
+      box(l.box, '#1a9850');
+      g.fillStyle = '#1a9850'; g.font = '14px system-ui';
+      g.fillText(l.word, l.box[0] * c.width + 3, l.box[1] * c.height + 15);
+    }
+    if (pending) box(pending, '#d73027');
+  }
+  const pos = (e) => {
+    const r = c.getBoundingClientRect();
+    return [Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1), Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1)];
+  };
+  c.onpointerdown = (e) => { if (!img) return; drag = pos(e); c.setPointerCapture(e.pointerId); };
+  c.onpointermove = (e) => {
+    if (!drag) return;
+    const p = pos(e);
+    pending = [Math.min(drag[0], p[0]), Math.min(drag[1], p[1]), Math.abs(p[0] - drag[0]), Math.abs(p[1] - drag[1])];
+    draw();
+  };
+  c.onpointerup = () => { drag = null; };
+  $('add').onclick = () => {
+    const word = $('word').value.trim().toLowerCase();
+    if (!pending || pending[2] < 0.01 || pending[3] < 0.01 || !word) { alert('Vẽ một khung và gõ tên đồ vật trước.'); return; }
+    const file = images[index].name;
+    (labels[file] ??= []).push({ word, box: pending.map((n) => Number(n.toFixed(4))) });
+    pending = null; $('word').value = ''; draw(); renderList();
+  };
+  $('undo').onclick = () => { (labels[images[index].name] ?? []).pop(); draw(); renderList(); };
+  function renderList() {
+    $('list').innerHTML = (labels[images[index]?.name] ?? []).map((l) => `<li>${l.word}: ${l.box.join(', ')}</li>`).join('');
+  }
+  $('save').onclick = () => {
+    const blob = new Blob([JSON.stringify(labels, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'labels.json'; a.click();
+  };
+</script>

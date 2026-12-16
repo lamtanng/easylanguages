@@ -5,6 +5,7 @@ import {
   lessonProblems,
   normalize,
   paragraphProblems,
+  pointToBox,
   slugify,
 } from '../src/validate.js';
 import { sampleModelLesson } from './helpers.js';
@@ -35,16 +36,41 @@ describe('normalize and lessonProblems', () => {
     expect(lesson.objects).toHaveLength(2);
   });
 
-  it('forgives a tiny box overflow but not a clearly wrong box', () => {
+  it('forgives a tiny point overflow but not a clearly wrong point', () => {
     const model = clone();
-    model.objects[0]!.box = { left: -0.02, top: 0.6, width: 1.03, height: 0.43 };
-    const fixed = normalize(model, 5).objects[0]!.box;
-    expect(fixed.left).toBe(0);
-    expect(fixed.left + fixed.width).toBeLessThanOrEqual(1.0001);
+    model.objects[0]!.point = { x: 1.02, y: -0.03 };
+    const fixed = normalize(model, 5).objects[0]!.point;
+    expect(fixed).toEqual({ x: 1, y: 0 });
+    expect(lessonProblems(normalize(model, 5), 5)).toEqual([]);
 
-    model.objects[0]!.box = { left: 0.8, top: 0.8, width: 0.5, height: 0.5 };
+    model.objects[0]!.point = { x: 1.4, y: 0.5 };
     const problems = lessonProblems(normalize(model, 5), 5);
-    expect(problems.join('\n')).toContain('box of "desk"');
+    expect(problems.join('\n')).toContain('point of "desk"');
+  });
+
+  it('flags two objects pointing at the same spot', () => {
+    const model = clone();
+    model.objects[1]!.point = { x: model.objects[0]!.point.x + 0.02, y: model.objects[0]!.point.y };
+    const problems = lessonProblems(normalize(model, 5), 5);
+    expect(problems.join('\n')).toContain('"desk" and "laptop" point at the same spot');
+  });
+
+  it('keeps a derived box inside the image for apps that still draw boxes', () => {
+    for (const point of [
+      { x: 0, y: 0 },
+      { x: 1, y: 1 },
+      { x: 0.5, y: 0.5 },
+      { x: 0.99, y: 0.01 },
+    ]) {
+      const box = pointToBox(point);
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.top).toBeGreaterThanOrEqual(0);
+      expect(box.left + box.width).toBeLessThanOrEqual(1.0001);
+      expect(box.top + box.height).toBeLessThanOrEqual(1.0001);
+    }
+    const mid = pointToBox({ x: 0.5, y: 0.5 });
+    expect(mid.left + mid.width / 2).toBeCloseTo(0.5);
+    expect(mid.top + mid.height / 2).toBeCloseTo(0.5);
   });
 
   it('reports a missing focus phrase in the paragraph', () => {

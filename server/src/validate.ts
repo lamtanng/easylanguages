@@ -27,17 +27,26 @@ function uniqueId(base: string, fallback: string, used: Set<string>): string {
   return id;
 }
 
-function clampBox(box: LessonObject['box']): LessonObject['box'] {
-  // Only forgive tiny overflows; a box that is clearly outside the photo is
-  // reported instead of being silently moved onto the wrong spot.
+/** Only forgive tiny overflows; a point clearly outside the photo is reported. */
+function clampPoint(point: LessonObject['point']): LessonObject['point'] {
   const slack = 0.05;
-  let { left, top, width, height } = box;
-  if (left < 0 && left >= -slack) left = 0;
-  if (top < 0 && top >= -slack) top = 0;
-  if (left + width > 1 && left + width <= 1 + slack) width = 1 - left;
-  if (top + height > 1 && top + height <= 1 + slack) height = 1 - top;
-  return { left, top, width, height };
+  const fix = (n: number) => (n < 0 && n >= -slack ? 0 : n > 1 && n <= 1 + slack ? 1 : n);
+  return { x: fix(point.x), y: fix(point.y) };
 }
+
+/** Side of the square drawn around a point for apps that still show boxes. */
+export const POINT_BOX_SIZE = 0.16;
+
+/** A small square centred on the point, moved inward so it stays inside the image. */
+export function pointToBox(point: LessonObject['point']): LessonObject['box'] {
+  const size = POINT_BOX_SIZE;
+  const round = (n: number) => Math.round(n * 10_000) / 10_000;
+  const inside = (n: number) => round(Math.min(Math.max(n - size / 2, 0), 1 - size));
+  return { left: inside(point.x), top: inside(point.y), width: size, height: size };
+}
+
+/** Two objects pointed at (almost) the same spot means one of them is wrong. */
+const MIN_POINT_DISTANCE = 0.05;
 
 const clean = (s: string): string => s.trim().replace(/\s+/g, ' ');
 
@@ -47,12 +56,14 @@ export function normalize(model: ModelLesson, maxObjects: number): LessonContent
   const phraseIds = new Set<string>();
   const objects = model.objects.slice(0, maxObjects).map((o, i): LessonObject => {
     const word = clean(o.word);
+    const point = clampPoint(o.point);
     return {
       id: uniqueId(slugify(word), `object-${i + 1}`, objectIds),
       word,
       wordMeaning: clean(o.wordMeaning),
       wordIpa: clean(o.wordIpa),
-      box: clampBox(o.box),
+      point,
+      box: pointToBox(point),
       phrases: o.phrases.map((p, j) => {
         const english = clean(p.english);
         return {
@@ -138,6 +149,7 @@ export function lessonProblems(
   }
   const phraseIds = new Set<string>();
   const objectIds = new Set<string>();
+  const seenPoints: { id: string; point: LessonObject['point'] }[] = [];
   const focus: string[] = [];
   for (const o of objects) {
     if (objectIds.has(o.id)) problems.push(`Object "${o.id}" is duplicated.`);
@@ -145,20 +157,22 @@ export function lessonProblems(
     if (!o.word || !o.wordMeaning || !o.wordIpa) {
       problems.push(`Object "${o.id}" needs word, wordMeaning and wordIpa.`);
     }
-    const b = o.box;
-    const inside =
-      b.left >= 0 &&
-      b.top >= 0 &&
-      b.width > 0 &&
-      b.height > 0 &&
-      b.left + b.width <= 1.0001 &&
-      b.top + b.height <= 1.0001;
+    const p = o.point;
+    const inside = Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
     if (!inside) {
       problems.push(
-        `The box of "${o.id}" must be fractions of the image inside 0..1 ` +
-          '(left, top, width, height measured from the top-left corner).',
+        `The point of "${o.id}" must be fractions of the image inside 0..1 ` +
+          '(x from the left edge, y from the top edge).',
       );
     }
+    for (const other of seenPoints) {
+      if (Math.hypot(p.x - other.point.x, p.y - other.point.y) < MIN_POINT_DISTANCE) {
+        problems.push(
+          `Objects "${other.id}" and "${o.id}" point at the same spot; each point must be on its own object.`,
+        );
+      }
+    }
+    seenPoints.push({ id: o.id, point: p });
     if (o.phrases.length < 1 || o.phrases.length > 2) {
       problems.push(`Object "${o.id}" must have 1 or 2 phrases.`);
     }

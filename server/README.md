@@ -50,7 +50,7 @@ Xác thực: `Authorization: Bearer <token>`.
 
 Mã lỗi: `unauthorized` 401 · `invalid_request` 400 · `invalid_image` 400/413 · `quota_exceeded` 429 (kèm `error.quota.resetsAt`) · `rate_limited` 429 · `in_progress` 409 · `no_objects` 422 (ảnh không có vật rõ ràng, không tốn lượt) · `invalid_content` 422 · `provider_error` 502 · `timeout` 504 · `service_busy` 503 (chạm trần `DAILY_GLOBAL_LIMIT`).
 
-Hình dạng `lesson` khớp mô hình `Lesson` của app (`lib/domain/lesson.dart`): khung chuẩn hóa 0..1 (`left, top, width, height` từ góc trên trái), 1–2 cụm mỗi vật, một cụm `focus`, id ổn định (slug) khớp `^[a-z0-9-]{1,64}$` để dùng cho deep link widget. File mẫu: `test/fixtures/lesson_response.json`.
+Hình dạng `lesson` khớp mô hình `Lesson` của app (`lib/domain/lesson.dart`): vị trí đồ vật là **một điểm** `point {x, y}` chuẩn hóa 0..1 từ góc trên trái (model chỉ điểm thay vì vẽ khung, dễ hơn và ít sai hơn). Server vẫn trả thêm `box` là một hình vuông nhỏ quanh điểm, **không phải kết quả nhận diện**, để app cũ còn vẽ được. Hai đồ vật không được chỉ vào cùng một chỗ. 1–2 cụm mỗi vật, một cụm `focus`, id ổn định (slug) khớp `^[a-z0-9-]{1,64}$` để dùng cho deep link widget. File mẫu: `test/fixtures/lesson_response.json`.
 
 ## Hành vi cần biết
 
@@ -80,7 +80,7 @@ Hình dạng `lesson` khớp mô hình `Lesson` của app (`lib/domain/lesson.da
 SERVER_URL=https://<host> npm run eval -- ./photos ./report.md
 ```
 
-Script gửi từng ảnh trong thư mục và ghi báo cáo có ô tick cho người chấm: nhãn đúng, khung đạt IoU ≥ 0,5, cụm tự nhiên, IPA đúng, đoạn văn ổn. Nó không tự chấm đúng/sai. Cần đo riêng cho từng model nằm trong nhóm xoay của 9Router.
+Script gửi từng ảnh trong thư mục và ghi báo cáo có ô tick cho người chấm: nhãn đúng, điểm nằm trên đồ vật, cụm tự nhiên, IPA đúng, đoạn văn ổn. Nó không tự chấm đúng/sai, trừ điểm: nếu có `photos/labels.json` (tạo bằng `eval/label.html`, mở bằng trình duyệt, kéo khung quanh đồ vật, chạy trên máy bạn) thì nó kiểm tra điểm của model có nằm trong khung bạn vẽ cho cùng tên đồ vật không và in `points on target X/Y`. Cần đo riêng cho từng model nằm trong nhóm xoay của 9Router.
 
 ## Cấu trúc
 

@@ -6,7 +6,7 @@
 // It registers a fresh install for each run. If the server enforces a daily
 // limit, raise LESSONS_PER_DAY on a test server first.
 import { randomBytes } from 'node:crypto';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 
 const server = (process.env.SERVER_URL ?? 'http://localhost:8080').replace(/\/+$/, '');
@@ -23,6 +23,28 @@ const files = readdirSync(folder)
 const install = (await (await fetch(`${server}/v1/installs`, { method: 'POST' })).json()) as {
   token: string;
 };
+
+// Optional ground truth: <folder>/labels.json, made by hand (see eval/label.html):
+//   { "images-1.jpg": [ { "word": "stool", "box": [left, top, width, height] } ] }
+// A model point counts as on target when it falls inside the labelled box of
+// the same word. Words without a label are not scored.
+type Label = { word: string; box: [number, number, number, number] };
+const labelFile = join(folder, 'labels.json');
+const labels: Record<string, Label[]> = existsSync(labelFile)
+  ? JSON.parse(readFileSync(labelFile, 'utf8'))
+  : {};
+let scored = 0;
+let onTarget = 0;
+
+function score(file: string, o: { word: string; point: { x: number; y: number } }): string {
+  const label = (labels[file] ?? []).find((l) => l.word.toLowerCase() === o.word.toLowerCase());
+  if (!label) return '';
+  const [l, t, w, h] = label.box;
+  const hit = o.point.x >= l && o.point.x <= l + w && o.point.y >= t && o.point.y <= t + h;
+  scored++;
+  if (hit) onTarget++;
+  return hit ? ' ✅ on target' : ' ❌ off target';
+}
 
 let ok = 0;
 const rows: string[] = [];
@@ -49,15 +71,15 @@ for (const file of files) {
         objects
           .map(
             (o) =>
-              `- **${o.word}** (${o.wordMeaning}) ${o.wordIpa} · box ` +
-              `${[o.box.left, o.box.top, o.box.width, o.box.height].map((n: number) => n.toFixed(2)).join(', ')}\n` +
+              `- **${o.word}** (${o.wordMeaning}) ${o.wordIpa} · point ` +
+              `${o.point.x.toFixed(2)}, ${o.point.y.toFixed(2)}${score(file, o)}\n` +
               o.phrases
                 .map((p: any) => `  - ${p.focus ? '★ ' : ''}${p.english} — ${p.meaning} ${p.ipa}`)
                 .join('\n'),
           )
           .join('\n') +
         `\n\n> ${body.lesson.paragraph.sentences.map((s: any) => s.english).join(' ')}\n\n` +
-        '- [ ] labels correct  - [ ] boxes OK (IoU ≥ 0.5)  - [ ] phrases natural  - [ ] IPA right  - [ ] paragraph OK\n',
+        '- [ ] labels correct  - [ ] points on the objects  - [ ] phrases natural  - [ ] IPA right  - [ ] paragraph OK\n',
     );
   } else {
     rows.push(`## ${file}\n\n**${res.status} ${body?.error?.code}** after ${ms} ms\n`);
@@ -71,7 +93,9 @@ writeFileSync(
   output,
   `# Eval report\n\n${ok}/${files.length} lessons created` +
     (p95 !== undefined ? ` · p95 latency ${p95} ms` : '') +
+    (scored > 0 ? ` · points on target ${onTarget}/${scored}` : '') +
     '\n\nThe checkboxes are for a human reviewer; this script cannot judge correctness.\n\n' +
     rows.join('\n'),
 );
+if (scored > 0) console.log(`Points on target: ${onTarget}/${scored}`);
 console.log(`Wrote ${output}`);

@@ -12,7 +12,7 @@ export const EXAMPLE_LESSON: ModelLesson = {
       word: 'lamp',
       wordMeaning: 'đèn bàn',
       wordIpa: '/læmp/',
-      box: { left: 0.08, top: 0.12, width: 0.18, height: 0.34 },
+      point: { x: 0.17, y: 0.29 },
       phrases: [
         { english: 'turn on the lamp', meaning: 'bật đèn', ipa: '/tɜːrn ɑːn ðə læmp/', focus: true },
         { english: 'a small lamp', meaning: 'một cái đèn nhỏ', ipa: '/ə smɔːl læmp/', focus: false },
@@ -22,7 +22,7 @@ export const EXAMPLE_LESSON: ModelLesson = {
       word: 'sofa',
       wordMeaning: 'ghế sofa',
       wordIpa: '/ˈsoʊfə/',
-      box: { left: 0.3, top: 0.45, width: 0.6, height: 0.4 },
+      point: { x: 0.6, y: 0.65 },
       phrases: [
         { english: 'sit on the sofa', meaning: 'ngồi trên ghế sofa', ipa: '/sɪt ɑːn ðə ˈsoʊfə/', focus: true },
         { english: 'a soft sofa', meaning: 'một cái ghế sofa mềm', ipa: '/ə sɔːft ˈsoʊfə/', focus: false },
@@ -32,7 +32,7 @@ export const EXAMPLE_LESSON: ModelLesson = {
       word: 'plant',
       wordMeaning: 'cây cảnh',
       wordIpa: '/plænt/',
-      box: { left: 0.78, top: 0.3, width: 0.15, height: 0.4 },
+      point: { x: 0.85, y: 0.5 },
       phrases: [
         { english: 'water the plant', meaning: 'tưới cây', ipa: '/ˈwɔːtər ðə plænt/', focus: true },
         { english: 'a green plant', meaning: 'một cây xanh', ipa: '/ə ɡriːn plænt/', focus: false },
@@ -82,7 +82,7 @@ export function lessonSystemPrompt(maxObjects: number): string {
 Objects:
 - Choose 3 clear, common, useful objects (fewer if fewer are clearly visible, never more than ${maxObjects}). Never invent an object that is not visible. Skip brands, people, faces and anything personal.
 - "word": the singular lowercase English noun. "wordMeaning": Vietnamese meaning that fits this photo. "wordIpa": IPA of the word.
-- "box": a tight bounding box as fractions of the whole image, each between 0 and 1: left, top, width, height, measured from the TOP-LEFT corner. left + width and top + height must not exceed 1.
+- "point": where the object is, as fractions of the whole image: "x" (0 = left edge, 1 = right edge) and "y" (0 = top edge, 1 = bottom edge). Put the point on the visible body of the object, near its middle, never on empty space or on another object. If there are several of the same kind, choose the most prominent one. Every object needs its own, different point.
 
 Phrases (exactly 2 per object):
 - Common, natural phrases usable at A1-A2 that include the articles/prepositions they need, for example "at my desk", "use my laptop", "a cup of tea".
