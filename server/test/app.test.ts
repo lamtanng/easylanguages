@@ -149,6 +149,26 @@ describe('POST /v1/lessons', () => {
     expect(JSON.stringify(repairCall.messages)).toContain('use my laptop');
   });
 
+  it('accepts a paragraph given as a bare array of sentences', async () => {
+    const bare = { ...sampleModelLesson, paragraph: sampleModelLesson.paragraph.sentences };
+    const h = makeHarness([bare]);
+    const token = await h.install();
+    const res = await h.postLesson(token, 'request-0001');
+    expect(res.status).toBe(200);
+    expect(h.router.calls).toHaveLength(1);
+    expect((await json(res)).lesson.paragraph.sentences).toHaveLength(3);
+  });
+
+  it('accepts a regenerated paragraph given as a bare array', async () => {
+    const h = makeHarness([sampleParagraph.sentences]);
+    const token = await h.install();
+    const res = await h.postParagraph(token, {
+      requestId: 'request-0009',
+      objects: [{ word: 'desk', focusPhrase: 'at my desk' }],
+    });
+    expect(res.status).toBe(200);
+  });
+
   it('repairs text that is not JSON', async () => {
     const h = makeHarness(['Sorry, I cannot do that.', sampleModelLesson]);
     const token = await h.install();
@@ -156,9 +176,48 @@ describe('POST /v1/lessons', () => {
     expect(h.router.calls).toHaveLength(2);
   });
 
-  it('gives up after one repair and does not charge the lesson', async () => {
+  it('salvages a lesson whose only flaw is the paragraph, with a text-only call', async () => {
     const wrong = structuredClone(sampleModelLesson);
     wrong.paragraph.sentences = wrong.paragraph.sentences.slice(0, 1);
+    const h = makeHarness([wrong, wrong, sampleParagraph]);
+    const token = await h.install();
+    const res = await h.postLesson(token, 'request-0001');
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(body.lesson.paragraph.sentences).toHaveLength(3);
+    expect(body.lesson.objects).toHaveLength(3);
+    expect(body.quota.used).toBe(1);
+    expect(h.router.calls).toHaveLength(3);
+    const salvageCall = h.router.calls[2]!;
+    expect(salvageCall.model).toBe('text-combo');
+    expect(JSON.stringify(salvageCall.messages)).not.toContain('image_url');
+    expect(JSON.stringify(salvageCall.messages)).toContain('use my laptop');
+  });
+
+  it('does not charge the lesson when the salvaged paragraph is also wrong', async () => {
+    const wrong = structuredClone(sampleModelLesson);
+    wrong.paragraph.sentences = wrong.paragraph.sentences.slice(0, 1);
+    const h = makeHarness([wrong, wrong, wrong.paragraph]);
+    const token = await h.install();
+    const res = await h.postLesson(token, 'request-0001');
+    expect(res.status).toBe(422);
+    expect((await json(res)).error.code).toBe('invalid_content');
+    expect(h.router.calls).toHaveLength(4);
+    expect(h.service.quota(h.store.authenticate(token)!).used).toBe(0);
+  });
+
+  it('does not salvage a lesson that is wrong somewhere other than the paragraph', async () => {
+    const wrong = structuredClone(sampleModelLesson);
+    wrong.objects[0]!.wordIpa = ' ';
+    const h = makeHarness([wrong]);
+    const token = await h.install();
+    expect((await h.postLesson(token, 'request-0001')).status).toBe(422);
+    expect(h.router.calls).toHaveLength(2);
+  });
+
+  it('gives up after one repair and does not charge the lesson', async () => {
+    const wrong = structuredClone(sampleModelLesson);
+    wrong.objects[0]!.wordIpa = ' ';
     const h = makeHarness([wrong]);
     const token = await h.install();
     const res = await h.postLesson(token, 'request-0001');

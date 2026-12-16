@@ -38,7 +38,7 @@ class RemoteLessonGenerator implements LessonGenerator {
     required String baseUrl,
     required this.tokens,
     http.Client? client,
-    this.timeout = const Duration(seconds: 40),
+    this.timeout = const Duration(seconds: 75),
     DateTime Function()? clock,
   }) : baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), ''),
        _client = client ?? http.Client(),

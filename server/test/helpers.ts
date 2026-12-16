@@ -26,6 +26,7 @@ export const testConfig: Config = {
   requestTimeoutMs: 5_000,
   resultTtlMs: 24 * 3_600_000,
   trustProxy: false,
+  logValidationDetails: false,
 };
 
 export const sampleModelLesson: ModelLesson = {

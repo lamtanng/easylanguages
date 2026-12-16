@@ -18,9 +18,10 @@ const Env = z.object({
   DAILY_GLOBAL_LIMIT: z.coerce.number().int().min(1).default(200),
   MAX_OBJECTS: z.coerce.number().int().min(1).max(5).default(5),
   MAX_IMAGE_BYTES: z.coerce.number().int().min(10_000).default(4_000_000),
-  REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).default(25_000),
+  REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).default(60_000),
   RESULT_TTL_HOURS: z.coerce.number().min(1).default(24),
   TRUST_PROXY: bool,
+  LOG_VALIDATION_DETAILS: bool,
 });
 
 export interface Config {
@@ -39,6 +40,7 @@ export interface Config {
   requestTimeoutMs: number;
   resultTtlMs: number;
   trustProxy: boolean;
+  logValidationDetails: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -68,5 +70,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     requestTimeoutMs: e.REQUEST_TIMEOUT_MS,
     resultTtlMs: e.RESULT_TTL_HOURS * 3_600_000,
     trustProxy: e.TRUST_PROXY,
+    logValidationDetails: e.LOG_VALIDATION_DETAILS,
   };
 }

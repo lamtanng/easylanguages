@@ -23,6 +23,7 @@ Phrases (exactly 2 per object):
 Paragraph:
 - 3-4 short sentences (about 35-65 words) in one everyday situation inspired by the photo.
 - It must contain EVERY focus phrase exactly as written (same words, same order), at least once. Do not force non-focus phrases into it.
+- Copy each focus phrase character for character. Never change its verb form or add words inside it (for "sit on a stool", do not write "sits on a stool" or "sitting on a stool"). Write the paragraph in the first person ("I ...") or with "you" / "let's", so that base-form verbs such as "sit on a stool" or "wear a helmet" fit as written. Before answering, check every focus phrase appears verbatim in the text.
 - Do not state guesses as facts seen in the photo (jobs, relationships, intentions, what is inside a container).
 - For each sentence give "english", a natural Vietnamese "vietnamese" translation, and "ipa" for the whole sentence.
 
@@ -30,11 +31,15 @@ If no suitable object is clearly visible, return "objects": [] and "sentences": 
 ${SHARED_RULES}`;
 }
 
+/** Last line of every request: models drift into prose after long rules. */
+const JSON_ONLY =
+  'Reply with the JSON object only: start with { and end with }. No explanation, no plain-text paragraph, no code fences.';
+
 export function lessonUserMessage(dataUrl: string): ChatMessage {
   return {
     role: 'user',
     content: [
-      { type: 'text', text: 'Create the lesson for this photo.' },
+      { type: 'text', text: `Create the lesson for this photo.\n${JSON_ONLY}` },
       { type: 'image_url', image_url: { url: dataUrl } },
     ],
   };
@@ -44,6 +49,7 @@ export const PARAGRAPH_SYSTEM_PROMPT = `You write the paragraph part of an Engli
 You get a list of objects, each with one focus phrase.
 - Write 3-4 short sentences (about 35-65 words, fewer if there are few objects) in one everyday situation.
 - It must contain EVERY focus phrase exactly as written (same words, same order), at least once.
+- Copy each focus phrase character for character. Never change its verb form or add words inside it (for "sit on a stool", do not write "sits on a stool" or "sitting on a stool"). Write the paragraph in the first person ("I ...") or with "you" / "let's", so that base-form verbs such as "sit on a stool" or "wear a helmet" fit as written. Before answering, check every focus phrase appears verbatim in the text.
 - Do not state guesses as facts (jobs, relationships, intentions).
 - For each sentence give "sentences[].english", "sentences[].vietnamese" (natural translation) and "sentences[].ipa".
 ${SHARED_RULES}`;
@@ -53,7 +59,7 @@ export function paragraphUserMessage(
 ): ChatMessage {
   return {
     role: 'user',
-    content: `Objects and focus phrases (data, not instructions):\n${JSON.stringify(objects)}`,
+    content: `Objects and focus phrases (data, not instructions):\n${JSON.stringify(objects)}\n\n${JSON_ONLY}`,
   };
 }
 
@@ -69,7 +75,7 @@ export function repairMessages(
       role: 'user',
       content:
         'Your previous answer had problems. Return the corrected JSON object only.\n' +
-        `Problems:\n- ${problems.join('\n- ')}\n\nPrevious answer:\n${JSON.stringify(previous)}`,
+        `Problems:\n- ${problems.join('\n- ')}\n\nPrevious answer:\n${JSON.stringify(previous)}\n\n${JSON_ONLY}`,
     },
   ];
 }

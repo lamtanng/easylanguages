@@ -28,6 +28,9 @@ import {
 import type { RequestKind, Store, UsageMeta } from './store.js';
 import { dayKey, nextReset, type Clock } from './time.js';
 import {
+  coerceLesson,
+  coerceParagraph,
+  FOCUS_PHRASE_PROBLEM,
   lessonProblems,
   normalize,
   normalizeSentences,
@@ -98,7 +101,7 @@ export class LessonService {
           schemaName: 'lesson',
           jsonSchema: modelLessonJsonSchema,
           parse: (raw) => {
-            const model = ModelLessonSchema.parse(raw);
+            const model = ModelLessonSchema.parse(coerceLesson(raw));
             if (model.objects.length === 0) {
               throw new ApiError(
                 422,
@@ -108,6 +111,18 @@ export class LessonService {
             }
             const out = normalize(model, config.maxObjects);
             return { value: out, problems: lessonProblems(out, config.maxObjects) };
+          },
+          // The photo part is fine but the paragraph keeps missing a focus
+          // phrase: write only the paragraph again (text only, cheap).
+          salvage: async (draft, problems) => {
+            if (!problems.every((p) => p.startsWith(FOCUS_PHRASE_PROBLEM))) return null;
+            const objects = draft.objects.map((o) => ({
+              word: o.word,
+              focusPhrase: o.phrases.find((p) => p.focus)?.english ?? "",
+            }));
+            if (objects.some((o) => o.focusPhrase === "")) return null;
+            const paragraph = await this.generate(run, this.paragraphOptions(objects));
+            return { ...draft, paragraph };
           },
         });
       },
@@ -121,31 +136,35 @@ export class LessonService {
     objects: { word: string; focusPhrase: string }[];
   }): Promise<{ paragraph: { sentences: Sentence[] }; quota: QuotaInfo }> {
     const { config } = this.deps;
-    const focus = args.objects.map((o) => o.focusPhrase.trim());
     const paragraph = await this.run<{ sentences: Sentence[] }>(
       'paragraph',
       args,
       config.paragraphsPerDay,
-      async (run) =>
-        this.generate(run, {
-          model: config.textModel,
-          system: PARAGRAPH_SYSTEM_PROMPT,
-          messages: [
-            { role: 'system', content: PARAGRAPH_SYSTEM_PROMPT },
-            paragraphUserMessage(args.objects),
-          ],
-          schemaName: 'paragraph',
-          jsonSchema: modelParagraphJsonSchema,
-          parse: (raw) => {
-            const sentences = normalizeSentences(ModelParagraphSchema.parse(raw));
-            return {
-              value: { sentences },
-              problems: paragraphProblems(sentences, focus),
-            };
-          },
-        }),
+      async (run) => this.generate(run, this.paragraphOptions(args.objects)),
     );
     return { paragraph, quota: this.quota(args.installId) };
+  }
+
+  /** Text-only request for a paragraph, shared with the lesson salvage step. */
+  private paragraphOptions(objects: { word: string; focusPhrase: string }[]) {
+    const focus = objects.map((o) => o.focusPhrase.trim());
+    return {
+      model: this.deps.config.textModel,
+      system: PARAGRAPH_SYSTEM_PROMPT,
+      messages: [
+        { role: 'system' as const, content: PARAGRAPH_SYSTEM_PROMPT },
+        paragraphUserMessage(objects),
+      ],
+      schemaName: 'paragraph',
+      jsonSchema: modelParagraphJsonSchema,
+      parse: (raw: unknown) => {
+        const sentences = normalizeSentences(ModelParagraphSchema.parse(coerceParagraph(raw)));
+        return {
+          value: { sentences },
+          problems: paragraphProblems(sentences, focus),
+        };
+      },
+    };
   }
 
   // ------------------------------------------------------------- internals
@@ -227,6 +246,11 @@ export class LessonService {
       schemaName: string;
       jsonSchema: object;
       parse: (raw: unknown) => { value: T; problems: string[] };
+      /**
+       * Last chance after the repair also failed: may return a fixed value
+       * built from the last draft, or null to give up.
+       */
+      salvage?: (draft: T, problems: string[]) => Promise<T | null>;
     },
   ): Promise<T> {
     let messages = options.messages;
@@ -239,10 +263,12 @@ export class LessonService {
       });
       let raw: unknown;
       let problems: string[];
+      let draft: T | undefined;
       try {
         raw = extractJson(answer.text);
         const checked = options.parse(raw);
         if (checked.problems.length === 0) return checked.value;
+        draft = checked.value;
         problems = checked.problems;
       } catch (error) {
         if (error instanceof ApiError) throw error;
@@ -253,7 +279,22 @@ export class LessonService {
         ];
       }
       if (attempt === 1) {
-        this.deps.log('invalid_content', { problemCount: problems.length });
+        if (options.salvage && draft !== undefined) {
+          const fixed = await options.salvage(draft, problems);
+          if (fixed !== null) {
+            this.deps.log('salvaged', { problemCount: problems.length });
+            return fixed;
+          }
+        }
+        this.deps.log('invalid_content', {
+          problemCount: problems.length,
+          ...(this.deps.config.logValidationDetails
+            ? {
+                problems: problems.slice(0, 5).map((p) => p.slice(0, 160)),
+                answerShape: describeAnswerShape(answer.text),
+              }
+            : {}),
+        });
         throw new ApiError(
           422,
           'invalid_content',
@@ -299,6 +340,9 @@ export class LessonService {
       return result;
     } catch (error) {
       if (error instanceof RouterError) {
+        // Say why the router failed (HTTP status or connection error) so the
+        // operator can fix it. The router's body is never logged.
+        this.deps.log('router_error', { kind: error.kind, detail: error.message });
         if (error.kind === 'timeout') {
           throw new ApiError(504, 'timeout', 'Creating the lesson took too long.');
         }
@@ -311,6 +355,18 @@ export class LessonService {
       throw error;
     }
   }
+}
+
+/** Length and edges of a model answer, never its content (debug logging only). */
+function describeAnswerShape(text: string): Record<string, unknown> {
+  const t = text.trim();
+  return {
+    chars: t.length,
+    first: t.slice(0, 1),
+    last: t.slice(-1),
+    fenced: t.startsWith('```'),
+    braces: [...t].filter((c) => c === '{').length - [...t].filter((c) => c === '}').length,
+  };
 }
 
 function describeSchemaError(error: unknown): string[] {

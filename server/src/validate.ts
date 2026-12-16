@@ -68,6 +68,23 @@ export function normalize(model: ModelLesson, maxObjects: number): LessonContent
   return { objects, paragraph: { sentences: normalizeSentences(model.paragraph) } };
 }
 
+/**
+ * Models sometimes return the sentences as a bare array instead of
+ * { sentences: [...] }. The meaning is unambiguous, so wrap it; anything else
+ * is left for the schema to reject.
+ */
+export function coerceParagraph(value: unknown): unknown {
+  return Array.isArray(value) ? { sentences: value } : value;
+}
+
+export function coerceLesson(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw;
+  const lesson = raw as Record<string, unknown>;
+  return 'paragraph' in lesson
+    ? { ...lesson, paragraph: coerceParagraph(lesson.paragraph) }
+    : raw;
+}
+
 export function normalizeSentences(paragraph: ModelParagraph): Sentence[] {
   return paragraph.sentences.map((s) => ({
     english: clean(s.english),
@@ -78,6 +95,9 @@ export function normalizeSentences(paragraph: ModelParagraph): Sentence[] {
 
 const paragraphText = (sentences: Sentence[]): string =>
   sentences.map((s) => s.english).join(' ').toLowerCase();
+
+/** Start of the problem raised when a paragraph misses a focus phrase. */
+export const FOCUS_PHRASE_PROBLEM = 'The paragraph must contain the focus phrase';
 
 /** Checks only the paragraph; also used when a paragraph is regenerated. */
 export function paragraphProblems(
@@ -95,7 +115,7 @@ export function paragraphProblems(
   for (const phrase of focusPhrases) {
     if (!text.includes(phrase.toLowerCase())) {
       problems.push(
-        `The paragraph must contain the focus phrase "${phrase}" exactly as written.`,
+        `${FOCUS_PHRASE_PROBLEM} "${phrase}" exactly as written.`,
       );
     }
   }

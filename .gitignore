@@ -56,3 +56,6 @@ server/data/
 server/.env
 server/.env.*
 !server/.env.example
+server/photos/
+server/report.md
+server/eval-report.md

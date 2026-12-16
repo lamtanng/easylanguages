@@ -73,6 +73,8 @@ export class HttpRouterClient implements RouterClient {
       model: request.model,
       messages: request.messages,
       temperature: 0.2,
+      // Some routers stream by default; the answer is parsed as one JSON body.
+      stream: false,
     };
     if (structured) {
       body.response_format = {
@@ -123,7 +125,12 @@ export class HttpRouterClient implements RouterClient {
       if (request.signal.aborted) {
         return fail(0, new RouterError('timeout', 'The router did not answer in time.'));
       }
-      return fail(200, new RouterError('bad_response', 'The router sent invalid JSON.'));
+      // Say what arrived, never its content (it can echo prompt content).
+      const type = response.headers.get('content-type') ?? 'unknown';
+      return fail(
+        200,
+        new RouterError('bad_response', `The router sent invalid JSON (content-type: ${type}).`),
+      );
     }
     const parsed = readCompletion(payload);
     return parsed

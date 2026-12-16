@@ -29,8 +29,9 @@ npm test                       # 50 test, không cần mạng
 | `PARAGRAPHS_PER_DAY` | Số lần tạo lại đoạn văn mỗi ngày (mặc định 10) |
 | `QUOTA_TIMEZONE` | Múi giờ chia ngày (mặc định `Asia/Ho_Chi_Minh`) |
 | `DAILY_GLOBAL_LIMIT` | **Trần cứng** số lần gọi model mỗi ngày cho toàn hệ thống, tính cả lần sửa và lần lỗi |
-| `REQUEST_TIMEOUT_MS` | Tổng thời gian cho một yêu cầu (mặc định 25000, nhỏ hơn timeout 30 giây của app) |
+| `REQUEST_TIMEOUT_MS` | Tổng thời gian cho một yêu cầu (mặc định 60000, phải nhỏ hơn thời gian chờ 75 giây của app; một lượt gọi model vision mất 8 đến 15 giây và có thể cần thêm lượt sửa) |
 | `MAX_IMAGE_BYTES`, `MAX_OBJECTS` | Giới hạn ảnh (mặc định 4 MB) và số đồ vật (tối đa 5) |
+| `LOG_VALIDATION_DETAILS` | `true` chỉ khi gỡ lỗi: ghi ra luật kiểm tra nào bị vi phạm (có id đồ vật lấy từ ảnh nên đừng bật ở production) |
 | `TRUST_PROXY` | `true` chỉ khi chạy sau reverse proxy do bạn kiểm soát (dùng `X-Forwarded-For` cho giới hạn tốc độ) |
 
 ## API
@@ -55,7 +56,7 @@ Hình dạng `lesson` khớp mô hình `Lesson` của app (`lib/domain/lesson.da
 
 - **Idempotency:** gọi lại cùng `requestId` trả đúng kết quả cũ (giữ 24 giờ), không gọi model và không tốn lượt. Gửi trùng khi yêu cầu đầu còn chạy trả `409 in_progress`.
 - **Hạn mức:** chỉ bài tạo thành công mới tính. Yêu cầu đang chạy giữ chỗ nên bấm song song không vượt được giới hạn.
-- **Kiểm tra kết quả:** cùng luật với `validateLesson` của app. Sai thì **sửa tối đa một lần** (chỉ gửi chữ, không gửi lại ảnh), vẫn sai thì `invalid_content`. Kết quả hợp lệ về hình dạng **không chứng minh** tiếng Anh, nghĩa Việt hay IPA đúng.
+- **Kiểm tra kết quả:** cùng luật với `validateLesson` của app. Sai thì **sửa tối đa một lần** (chỉ gửi chữ, không gửi lại ảnh), vẫn sai thì `invalid_content`. Ngoại lệ: nếu phần ảnh đã đúng và **chỉ** đoạn văn thiếu cụm trọng tâm, server gọi thêm một lần chỉ-chữ để viết lại đoạn văn rồi ghép vào bài (tối đa 2 lần gọi nữa, vẫn tính vào trần `DAILY_GLOBAL_LIMIT`). Kết quả hợp lệ về hình dạng **không chứng minh** tiếng Anh, nghĩa Việt hay IPA đúng.
 - **Ảnh:** bị xóa EXIF/GPS, comment, text chunk trước khi gửi cho bất kỳ model nào. Server **không lưu ảnh**; chỉ lưu JSON kết quả 24 giờ để phát lại. Ảnh vẫn đi qua 9Router tới nhà cung cấp model đang được chọn, nên chính sách riêng tư trong app phải khớp với các nhà cung cấp đó.
 - **Log:** mỗi sự kiện một dòng JSON (mã bản cài đã băm, model, token, độ trễ). Không ghi ảnh, nội dung bài hay token.
 - **Định danh:** token theo bản cài. Xóa app rồi cài lại sẽ có token mới và hạn mức mới, nên đây **không** phải bảo vệ chống lạm dụng đầy đủ. Trần `DAILY_GLOBAL_LIMIT` và giới hạn theo IP giảm thiểu rủi ro chi phí.
