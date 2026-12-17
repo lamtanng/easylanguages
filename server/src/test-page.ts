@@ -31,9 +31,9 @@ export const TEST_PAGE_HTML = String.raw`<!doctype html>
   .stage { position:relative; width:100%; border-radius:16px; overflow:hidden; background:#ddd; }
   .stage img { display:block; width:100%; height:auto; }
   .stage svg { position:absolute; inset:0; pointer-events:none; }
-  .tag { position:absolute; height:28px; line-height:25px; padding:0 8px; border:2px solid #fff; border-radius:14px; background:var(--green); color:#fff; font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:0 0 4px rgba(0,0,0,.35); }
-  .tag.active { background:var(--orange); }
-  .dot { position:absolute; width:40px; height:40px; margin:-20px 0 0 -20px; background:transparent; padding:0; border-radius:50%; }
+  .tag { position:absolute; height:30px; line-height:27px; padding:0 10px; border:1.5px solid #fff; border-radius:15px; background:rgba(36,74,60,.94); color:#fff; font-size:14px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:0 0 4px rgba(0,0,0,.35); }
+  .tag.active { background:rgba(182,91,50,.94); border-width:2px; }
+  .dot { position:absolute; width:44px; height:44px; margin:-22px 0 0 -22px; background:transparent; padding:0; border-radius:50%; }
   .phrase { display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--line); }
   .phrase:first-of-type { border-top:0; }
   .phrase .t { flex:1; }
@@ -88,7 +88,7 @@ export const TEST_PAGE_HTML = String.raw`<!doctype html>
   'use strict';
   var TOKEN_KEY = 'easylang_token';
   var MAX_EDGE = 1600;
-  var LABEL_H = 28, MARGIN = 8, GAP = 6, CLEAR = LABEL_H + 2 * MARGIN;
+  var LABEL_H = 30, GAP = 6, DOT_R = 8, EDGE = 4, GAPS = [GAP, 18, 32, 50];
   var $ = function (id) { return document.getElementById(id); };
   var state = { blob: null, previewUrl: null, requestId: null, lesson: null, selected: null, removed: {}, stale: false, timer: null };
 
@@ -270,25 +270,15 @@ export const TEST_PAGE_HTML = String.raw`<!doctype html>
   };
 
   // ------------------------------------------------------------------ layout
-  // Same placement rules as the app: labels sit on a rail along the nearest
-  // photo edge, never overlap, and a dot too close to a rail uses the other.
-  function layoutRail(centers, widths, total) {
-    var n = centers.length;
-    var order = centers.map(function (_, i) { return i; }).sort(function (a, b) { return centers[a] - centers[b]; });
-    var lefts = new Array(n);
-    order.forEach(function (i) {
-      lefts[i] = Math.min(Math.max(centers[i] - widths[i] / 2, 0), Math.max(0, total - widths[i]));
-    });
-    for (var k = 1; k < n; k++) {
-      var min = lefts[order[k - 1]] + widths[order[k - 1]] + GAP;
-      if (lefts[order[k]] < min) lefts[order[k]] = min;
-    }
-    for (var j = n - 1; j >= 0; j--) {
-      var limit = j === n - 1 ? total : lefts[order[j + 1]] - GAP;
-      var max = limit - widths[order[j]];
-      if (lefts[order[j]] > max) lefts[order[j]] = max;
-    }
-    return lefts.map(function (l) { return Math.max(l, 0); });
+  // Same rules as the app: every tag sits right next to its own dot (right,
+  // then left, above, below, then the corners), moving further away only when
+  // the nearest spots are taken. A spot may not cover a tag or any dot.
+  function inflate(r, d) { return { l: r.l - d, t: r.t - d, w: r.w + 2 * d, h: r.h + 2 * d }; }
+  function contains(r, p) { return p.x >= r.l && p.x <= r.l + r.w && p.y >= r.t && p.y <= r.t + r.h; }
+  function overlapArea(a, b) {
+    var iw = Math.min(a.l + a.w, b.l + b.w) - Math.max(a.l, b.l);
+    var ih = Math.min(a.t + a.h, b.t + b.h) - Math.max(a.t, b.t);
+    return iw > 0 && ih > 0 ? iw * ih : 0;
   }
   function anchorOf(o) {
     if (o.point) return { x: o.point.x, y: o.point.y };
@@ -296,56 +286,61 @@ export const TEST_PAGE_HTML = String.raw`<!doctype html>
   }
   var measure = document.createElement('canvas').getContext('2d');
   function labelWidth(o) {
-    measure.font = '600 13px system-ui, sans-serif';
-    return measure.measureText(o.word).width + 22;
+    measure.font = '700 14px system-ui, sans-serif';
+    return measure.measureText(o.word).width + 23;
+  }
+  function candidates(a, w, gap, areaW, areaH) {
+    var h = LABEL_H, d = DOT_R + gap;
+    var spots = [
+      { x: a.x + d, y: a.y - h / 2 },
+      { x: a.x - d - w, y: a.y - h / 2 },
+      { x: a.x - w / 2, y: a.y - d - h },
+      { x: a.x - w / 2, y: a.y + d },
+      { x: a.x + gap, y: a.y - d - h },
+      { x: a.x - gap - w, y: a.y - d - h },
+      { x: a.x + gap, y: a.y + d },
+      { x: a.x - gap - w, y: a.y + d }
+    ];
+    function fit(v, len, total) { return Math.min(Math.max(v, EDGE), Math.max(EDGE, total - len - EDGE)); }
+    return spots.map(function (s) { return { l: fit(s.x, w, areaW), t: fit(s.y, h, areaH), w: w, h: h }; });
+  }
+  function costOf(rect, index, anchors, placed) {
+    var cost = 0;
+    if (contains(inflate(rect, DOT_R), anchors[index])) cost += 100000;
+    for (var k = 0; k < anchors.length; k++) {
+      if (k === index) continue;
+      if (contains(inflate(rect, DOT_R), anchors[k])) cost += 5000;
+      if (placed[k]) {
+        var area = overlapArea(inflate(rect, 2), placed[k]);
+        if (area > 0) cost += 1000 + area;
+      }
+    }
+    return cost;
   }
   function placeLabels(objects, w, h) {
     var anchors = objects.map(function (o) {
       var a = anchorOf(o);
       return { x: Math.min(Math.max(a.x, 0), 1) * w, y: Math.min(Math.max(a.y, 0), 1) * h };
     });
-    var rails = { top: [], bottom: [] };
-    objects.forEach(function (o, i) {
-      var top = anchors[i].y < h / 2;
-      if (top && anchors[i].y < CLEAR) top = false;
-      else if (!top && anchors[i].y > h - CLEAR) top = true;
-      rails[top ? 'top' : 'bottom'].push(i);
+    var maxW = Math.max(60, w * 0.5);
+    var widths = objects.map(function (o) { return Math.min(labelWidth(o), maxW); });
+    var order = objects.map(function (_, i) { return i; }).sort(function (a, b) {
+      return anchors[a].y - anchors[b].y || anchors[a].x - anchors[b].x;
     });
-    // With many objects one rail can run out of room (all dots in one half):
-    // move the labels whose dots are closest to the other edge across, as long
-    // as that rail would not sit on top of their dot.
-    function load(idx) {
-      return idx.reduce(function (sum, i) { return sum + labelWidth(objects[i]); }, 0) + GAP * Math.max(0, idx.length - 1);
-    }
-    function balance(from, to, fromTop) {
-      while (from.length > 1 && load(from) > w) {
-        var pick = -1;
-        from.forEach(function (i) {
-          var dy = anchors[i].y;
-          var allowed = fromTop ? dy <= h - CLEAR : dy >= CLEAR;
-          if (!allowed) return;
-          if (pick < 0 || (fromTop ? dy > anchors[pick].y : dy < anchors[pick].y)) pick = i;
-        });
-        if (pick < 0) break;
-        from.splice(from.indexOf(pick), 1);
-        to.push(pick);
+    var rects = new Array(objects.length);
+    order.forEach(function (i) {
+      var best = null, bestCost = Infinity, done = false;
+      for (var g = 0; g < GAPS.length && !done; g++) {
+        var cands = candidates(anchors[i], widths[i], GAPS[g], w, h);
+        for (var c = 0; c < cands.length; c++) {
+          var cost = costOf(cands[c], i, anchors, rects);
+          if (cost === 0) { best = cands[c]; done = true; break; }
+          if (cost < bestCost) { bestCost = cost; best = cands[c]; }
+        }
       }
-    }
-    balance(rails.top, rails.bottom, true);
-    balance(rails.bottom, rails.top, false);
-    var placed = new Array(objects.length);
-    ['top', 'bottom'].forEach(function (name) {
-      var idx = rails[name];
-      if (!idx.length) return;
-      var room = (w - GAP * (idx.length - 1)) / idx.length;
-      var widths = idx.map(function (i) { return Math.min(labelWidth(objects[i]), Math.max(room, 0)); });
-      var lefts = layoutRail(idx.map(function (i) { return anchors[i].x; }), widths, w);
-      var top = name === 'top' ? MARGIN : h - MARGIN - LABEL_H;
-      idx.forEach(function (i, k) {
-        placed[i] = { object: objects[i], left: lefts[k], top: top, width: widths[k], anchor: anchors[i], onTop: name === 'top' };
-      });
+      rects[i] = best;
     });
-    return placed;
+    return objects.map(function (o, i) { return { object: o, rect: rects[i], anchor: anchors[i] }; });
   }
 
   function drawStage() {
@@ -365,16 +360,19 @@ export const TEST_PAGE_HTML = String.raw`<!doctype html>
     var NS = 'http://www.w3.org/2000/svg';
     ordered.forEach(function (p) {
       var active = p.object.id === state.selected;
-      var color = active ? '#b65b32' : '#284e40';
-      var x1 = p.left + p.width / 2, y1 = p.onTop ? p.top + LABEL_H : p.top;
-      [['#fff', active ? 5 : 4], [color, active ? 2.5 : 2]].forEach(function (spec) {
-        var line = document.createElementNS(NS, 'line');
-        line.setAttribute('x1', x1); line.setAttribute('y1', y1);
-        line.setAttribute('x2', p.anchor.x); line.setAttribute('y2', p.anchor.y);
-        line.setAttribute('stroke', spec[0]); line.setAttribute('stroke-width', spec[1]); line.setAttribute('stroke-linecap', 'round');
-        svg.appendChild(line);
-      });
-      [['#fff', active ? 9 : 7.5], [color, active ? 6 : 5]].forEach(function (spec) {
+      var color = active ? '#b65b32' : '#244a3c';
+      var r = p.rect;
+      var tx = Math.min(Math.max(p.anchor.x, r.l), r.l + r.w), ty = Math.min(Math.max(p.anchor.y, r.t), r.t + r.h);
+      if (Math.hypot(p.anchor.x - tx, p.anchor.y - ty) > 1) {
+        [['#fff', active ? 5.5 : 4.5], [color, active ? 3 : 2.4]].forEach(function (spec) {
+          var line = document.createElementNS(NS, 'line');
+          line.setAttribute('x1', tx); line.setAttribute('y1', ty);
+          line.setAttribute('x2', p.anchor.x); line.setAttribute('y2', p.anchor.y);
+          line.setAttribute('stroke', spec[0]); line.setAttribute('stroke-width', spec[1]); line.setAttribute('stroke-linecap', 'round');
+          svg.appendChild(line);
+        });
+      }
+      [['#fff', active ? DOT_R + 1.5 : DOT_R], [color, active ? 6.5 : 5]].forEach(function (spec) {
         var c = document.createElementNS(NS, 'circle');
         c.setAttribute('cx', p.anchor.x); c.setAttribute('cy', p.anchor.y); c.setAttribute('r', spec[1]); c.setAttribute('fill', spec[0]);
         svg.appendChild(c);
@@ -385,12 +383,13 @@ export const TEST_PAGE_HTML = String.raw`<!doctype html>
       dot.onclick = function () { select(p.object.id); };
       stage.appendChild(dot);
       var tag = el('button', p.object.word, 'tag' + (active ? ' active' : ''));
-      tag.style.left = p.left + 'px'; tag.style.top = p.top + 'px'; tag.style.width = p.width + 'px';
+      tag.style.left = r.l + 'px'; tag.style.top = r.t + 'px'; tag.style.width = r.w + 'px';
       tag.setAttribute('aria-label', p.object.word + ', ' + p.object.wordMeaning);
       tag.onclick = function () { select(p.object.id); };
       stage.appendChild(tag);
     });
   }
+
   window.addEventListener('resize', drawStage);
   $('photo').onload = drawStage;
 

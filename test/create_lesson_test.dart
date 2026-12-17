@@ -207,7 +207,23 @@ void main() {
     expect(h.generator.generateCalls, 1);
     expect(find.text('Lưu bài học (3 cụm)'), findsOneWidget);
 
-    // Open a word card from the chip list and hear a phrase.
+    // The first object is already open: its phrases are on screen without a tap.
+    expect(find.text('at my desk'), findsOneWidget);
+    expect(find.text('work at a desk'), findsOneWidget);
+    // The focus phrase says it is in the paragraph; the other one does not.
+    expect(find.text('Có trong đoạn văn bên dưới'), findsOneWidget);
+
+    // Choosing another object from the chip list opens its phrases instead.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'laptop'));
+    await tester.pumpAndSettle();
+    expect(find.text('use my laptop'), findsOneWidget);
+    expect(find.text('at my desk'), findsNothing);
+    // Tapping the chosen one again keeps it open.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'laptop'));
+    await tester.pumpAndSettle();
+    expect(find.text('use my laptop'), findsOneWidget);
+
+    // Back to the desk and hear a phrase.
     await tester.tap(find.widgetWithText(ChoiceChip, 'desk'));
     await tester.pumpAndSettle();
     expect(find.text('work at a desk'), findsOneWidget);

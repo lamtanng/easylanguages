@@ -4,80 +4,53 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/lesson.dart';
 
-/// Height of a label chip and the margin between it and the photo edge.
-const double kLabelHeight = 28;
-const double kLabelMargin = 8;
+/// Height of a name tag.
+const double kLabelHeight = 30;
+
+/// Space between the dot and its tag: the arrow is only this long.
 const double kLabelGap = 6;
 
-/// A dot closer than this to a rail would sit under that rail's labels, so it
-/// uses the opposite rail instead.
-const double _railClearance = kLabelHeight + 2 * kLabelMargin;
+/// Outer radius of a dot, ring included.
+const double kDotRadius = 8;
+
+/// Tags keep this far from the photo edge.
+const double _edgeMargin = 4;
+
+/// Gaps tried in turn when the nearest spots are taken, so a tag moves away
+/// from its dot only as far as it has to.
+const List<double> _gaps = [kLabelGap, 18, 32, 50];
 
 const _activeColor = Color(0xFFB65B32);
-const _idleColor = Color(0xFF284E40);
+const _idleColor = Color(0xFF244A3C);
 
-/// Left offsets for labels laid out on one horizontal rail.
-///
-/// Each label wants to be centred on its object ([centers]); labels are kept
-/// in order of their centres, pushed apart by [gap] so they never overlap, and
-/// kept inside [0, total]. [widths] must already fit: the caller caps them so
-/// that all labels and gaps fit in [total].
-List<double> layoutRail({
-  required List<double> centers,
-  required List<double> widths,
-  required double total,
-  double gap = kLabelGap,
-}) {
-  assert(centers.length == widths.length);
-  final n = centers.length;
-  final order = List<int>.generate(n, (i) => i)
-    ..sort((a, b) => centers[a].compareTo(centers[b]));
-  final lefts = List<double>.filled(n, 0);
-  for (final i in order) {
-    final room = math.max(0.0, total - widths[i]);
-    lefts[i] = (centers[i] - widths[i] / 2).clamp(0.0, room).toDouble();
-  }
-  // Push right so nothing overlaps its left neighbour...
-  for (var k = 1; k < n; k++) {
-    final previous = order[k - 1];
-    final current = order[k];
-    final minimum = lefts[previous] + widths[previous] + gap;
-    if (lefts[current] < minimum) lefts[current] = minimum;
-  }
-  // ...then pull back left if that ran past the right edge.
-  for (var k = n - 1; k >= 0; k--) {
-    final current = order[k];
-    final limit = k == n - 1 ? total : lefts[order[k + 1]] - gap;
-    final maximum = limit - widths[current];
-    if (lefts[current] > maximum) lefts[current] = maximum;
-  }
-  for (var i = 0; i < n; i++) {
-    if (lefts[i] < 0) lefts[i] = 0;
-  }
-  return lefts;
-}
-
-/// Where one object's label sits and where its arrow points, in pixels of the
+/// Where one object's tag sits and where its arrow points, in pixels of the
 /// photo area.
 class PlacedLabel {
   const PlacedLabel({
     required this.object,
     required this.rect,
     required this.anchor,
-    required this.onTop,
   });
 
   final LessonObject object;
   final Rect rect;
   final Offset anchor;
-  final bool onTop;
 
-  /// Where the arrow leaves the chip: the middle of the edge facing the photo.
-  Offset get tail => Offset(rect.center.dx, onTop ? rect.bottom : rect.top);
+  /// Where the arrow leaves the tag: the point of the tag nearest to the dot.
+  Offset get tail => Offset(
+    anchor.dx.clamp(rect.left, rect.right).toDouble(),
+    anchor.dy.clamp(rect.top, rect.bottom).toDouble(),
+  );
 }
 
-/// Places every label for a photo area of [size]. Pure, so it is tested
-/// without drawing anything.
+/// Places every tag for a photo area of [size], each right next to its own
+/// dot. Pure, so it is tested without drawing anything.
+///
+/// A tag prefers the right of its dot, then left, above, below, then the
+/// corners. A spot is refused when it would cover another tag or any dot (its
+/// own included) or leave the photo; when all spots at one distance are taken
+/// the next distance is tried. Only if nothing is free does the least bad spot
+/// win, so every object always gets a tag.
 List<PlacedLabel> placeLabels(
   List<LessonObject> objects,
   Size size, {
@@ -91,85 +64,89 @@ List<PlacedLabel> placeLabels(
         o.anchor.y.clamp(0.0, 1.0) * size.height,
       ),
   ];
-  // Each label goes on the rail nearest its dot, so arrows are short and do
-  // not cross the photo; a dot too close to that rail uses the other one.
-  final topIndexes = <int>[];
-  final bottomIndexes = <int>[];
-  for (var i = 0; i < objects.length; i++) {
-    final dy = anchors[i].dy;
-    var top = dy < size.height / 2;
-    if (top && dy < _railClearance) {
-      top = false;
-    } else if (!top && dy > size.height - _railClearance) {
-      top = true;
-    }
-    (top ? topIndexes : bottomIndexes).add(i);
-  }
+  final maxWidth = math.max(60.0, size.width * 0.5);
+  final widths = [
+    for (final o in objects) math.min(labelWidth(o), maxWidth).toDouble(),
+  ];
+  final rects = List<Rect?>.filled(objects.length, null);
 
-  // With many objects one rail can run out of room (all dots in one half).
-  // Move the labels whose dots are closest to the other edge across, as long
-  // as that rail would not sit on top of their dot.
-  double load(List<int> indexes) =>
-      indexes.fold(0.0, (sum, i) => sum + labelWidth(objects[i])) +
-      kLabelGap * math.max(0, indexes.length - 1);
-  void balance(List<int> from, List<int> to, {required bool fromTop}) {
-    while (from.length > 1 && load(from) > size.width) {
-      int? pick;
-      for (final i in from) {
-        final dy = anchors[i].dy;
-        final allowed = fromTop
-            ? dy <= size.height - _railClearance
-            : dy >= _railClearance;
-        if (!allowed) continue;
-        final closer = pick == null
-            ? true
-            : (fromTop ? dy > anchors[pick].dy : dy < anchors[pick].dy);
-        if (closer) pick = i;
+  // Top to bottom, left to right: a stable order, so the result does not
+  // depend on the order the model listed the objects in.
+  final order = List<int>.generate(objects.length, (i) => i)
+    ..sort((a, b) {
+      final byY = anchors[a].dy.compareTo(anchors[b].dy);
+      return byY != 0 ? byY : anchors[a].dx.compareTo(anchors[b].dx);
+    });
+
+  for (final i in order) {
+    Rect? best;
+    var bestCost = double.infinity;
+    search:
+    for (final gap in _gaps) {
+      for (final candidate in _candidates(anchors[i], widths[i], gap, size)) {
+        final cost = _cost(candidate, i, anchors, rects);
+        if (cost == 0) {
+          best = candidate;
+          break search;
+        }
+        if (cost < bestCost) {
+          bestCost = cost;
+          best = candidate;
+        }
       }
-      if (pick == null) break;
-      from.remove(pick);
-      to.add(pick);
     }
+    rects[i] = best!;
   }
-
-  balance(topIndexes, bottomIndexes, fromTop: true);
-  balance(bottomIndexes, topIndexes, fromTop: false);
-  final placed = List<PlacedLabel?>.filled(objects.length, null);
-
-  void rail(List<int> indexes, {required bool onTop}) {
-    if (indexes.isEmpty) return;
-    final room =
-        (size.width - kLabelGap * (indexes.length - 1)) / indexes.length;
-    final widths = <double>[
-      for (final i in indexes)
-        math.min(labelWidth(objects[i]), math.max(room, 0.0)).toDouble(),
-    ];
-    final lefts = layoutRail(
-      centers: [for (final i in indexes) anchors[i].dx],
-      widths: widths,
-      total: size.width,
-    );
-    final top = onTop
-        ? kLabelMargin
-        : size.height - kLabelMargin - kLabelHeight;
-    for (var k = 0; k < indexes.length; k++) {
-      final i = indexes[k];
-      placed[i] = PlacedLabel(
-        object: objects[i],
-        rect: Rect.fromLTWH(lefts[k], top, widths[k], kLabelHeight),
-        anchor: anchors[i],
-        onTop: onTop,
-      );
-    }
-  }
-
-  rail(topIndexes, onTop: true);
-  rail(bottomIndexes, onTop: false);
-  return [for (final p in placed) p!];
+  return [
+    for (var i = 0; i < objects.length; i++)
+      PlacedLabel(object: objects[i], rect: rects[i]!, anchor: anchors[i]),
+  ];
 }
 
-/// Dots on the photo with an arrow from each to a name tag on the nearest
-/// edge. Tapping a tag or a dot selects that object.
+/// Spots around [anchor] at distance [gap] from the dot's edge, in order of
+/// preference, each moved back inside the photo if it stuck out.
+Iterable<Rect> _candidates(Offset anchor, double w, double gap, Size size) {
+  const h = kLabelHeight;
+  final d = kDotRadius + gap;
+  final spots = <Offset>[
+    Offset(anchor.dx + d, anchor.dy - h / 2), // right
+    Offset(anchor.dx - d - w, anchor.dy - h / 2), // left
+    Offset(anchor.dx - w / 2, anchor.dy - d - h), // above
+    Offset(anchor.dx - w / 2, anchor.dy + d), // below
+    Offset(anchor.dx + gap, anchor.dy - d - h), // above right
+    Offset(anchor.dx - gap - w, anchor.dy - d - h), // above left
+    Offset(anchor.dx + gap, anchor.dy + d), // below right
+    Offset(anchor.dx - gap - w, anchor.dy + d), // below left
+  ];
+  double fit(double value, double length, double total) => value
+      .clamp(_edgeMargin, math.max(_edgeMargin, total - length - _edgeMargin))
+      .toDouble();
+  return [
+    for (final s in spots)
+      Rect.fromLTWH(fit(s.dx, w, size.width), fit(s.dy, h, size.height), w, h),
+  ];
+}
+
+/// 0 for a free spot, higher for a worse one.
+double _cost(Rect rect, int index, List<Offset> anchors, List<Rect?> placed) {
+  var cost = 0.0;
+  // The tag must not sit on its own dot (it can after being pushed inside).
+  if (rect.inflate(kDotRadius).contains(anchors[index])) cost += 100000;
+  for (var k = 0; k < anchors.length; k++) {
+    if (k == index) continue;
+    if (rect.inflate(kDotRadius).contains(anchors[k])) cost += 5000;
+    final other = placed[k];
+    if (other == null) continue;
+    final overlap = rect.inflate(2).intersect(other);
+    if (overlap.width > 0 && overlap.height > 0) {
+      cost += 1000 + overlap.width * overlap.height;
+    }
+  }
+  return cost;
+}
+
+/// Dots on the photo, each with its name tag right next to it and a short
+/// arrow between them. Tapping a tag or a dot selects that object.
 class PointLabels extends StatelessWidget {
   const PointLabels({
     super.key,
@@ -184,8 +161,9 @@ class PointLabels extends StatelessWidget {
 
   static const _textStyle = TextStyle(
     color: Colors.white,
-    fontSize: 13,
-    fontWeight: FontWeight.w600,
+    fontSize: 14,
+    fontWeight: FontWeight.w700,
+    height: 1.1,
   );
   static const _chipPadding = 10.0;
 
@@ -195,7 +173,7 @@ class PointLabels extends StatelessWidget {
       maxLines: 1,
       textDirection: TextDirection.ltr,
     )..layout();
-    return painter.width + 2 * _chipPadding + 2;
+    return painter.width + 2 * _chipPadding + 3;
   }
 
   @override
@@ -203,7 +181,7 @@ class PointLabels extends StatelessWidget {
     builder: (context, box) {
       final size = Size(box.maxWidth, box.maxHeight);
       final placed = placeLabels(objects, size, labelWidth: _labelWidth);
-      // The selected one is drawn last so its arrow is never hidden.
+      // The selected one is drawn last so its tag and arrow are never hidden.
       final ordered = [
         ...placed.where((p) => p.object.id != selectedId),
         ...placed.where((p) => p.object.id == selectedId),
@@ -237,10 +215,10 @@ class PointLabels extends StatelessWidget {
 
   /// A generous touch area around the dot, since the dot itself is small.
   Widget _dotTarget(PlacedLabel p) => Positioned(
-    left: p.anchor.dx - 20,
-    top: p.anchor.dy - 20,
-    width: 40,
-    height: 40,
+    left: p.anchor.dx - 22,
+    top: p.anchor.dy - 22,
+    width: 44,
+    height: 44,
     child: ExcludeSemantics(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -260,11 +238,17 @@ class PointLabels extends StatelessWidget {
           onTap: () => onSelect(p.object.id),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: active ? _activeColor : _idleColor,
-              borderRadius: BorderRadius.circular(14),
+              color: (active ? _activeColor : _idleColor).withValues(
+                alpha: 0.94,
+              ),
+              borderRadius: BorderRadius.circular(kLabelHeight / 2),
               border: Border.all(color: Colors.white, width: active ? 2 : 1.5),
               boxShadow: const [
-                BoxShadow(color: Color(0x55000000), blurRadius: 4),
+                BoxShadow(
+                  color: Color(0x66000000),
+                  blurRadius: 5,
+                  offset: Offset(0, 1),
+                ),
               ],
             ),
             child: Center(
@@ -296,18 +280,30 @@ class _ArrowPainter extends CustomPainter {
       final from = p.tail;
       final to = p.anchor;
       // A white halo under the line keeps it visible on dark and light photos.
-      final halo = Paint()
-        ..color = Colors.white
-        ..strokeWidth = active ? 5 : 4
-        ..strokeCap = StrokeCap.round;
-      final line = Paint()
-        ..color = color
-        ..strokeWidth = active ? 2.5 : 2
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(from, to, halo);
-      canvas.drawLine(from, to, line);
-      canvas.drawCircle(to, active ? 9 : 7.5, Paint()..color = Colors.white);
-      canvas.drawCircle(to, active ? 6 : 5, Paint()..color = color);
+      if ((to - from).distance > 1) {
+        canvas.drawLine(
+          from,
+          to,
+          Paint()
+            ..color = Colors.white
+            ..strokeWidth = active ? 5.5 : 4.5
+            ..strokeCap = StrokeCap.round,
+        );
+        canvas.drawLine(
+          from,
+          to,
+          Paint()
+            ..color = color
+            ..strokeWidth = active ? 3 : 2.4
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+      canvas.drawCircle(
+        to,
+        active ? kDotRadius + 1.5 : kDotRadius,
+        Paint()..color = Colors.white,
+      );
+      canvas.drawCircle(to, active ? 6.5 : 5, Paint()..color = color);
     }
   }
 

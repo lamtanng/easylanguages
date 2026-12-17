@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -315,7 +316,9 @@ class LessonView extends ConsumerStatefulWidget {
 }
 
 class _LessonViewState extends ConsumerState<LessonView> {
-  String? _selectedId;
+  // The first object is open from the start, so its phrases are on screen
+  // without a tap.
+  late String? _selectedId = widget.lesson.retainedObjects.firstOrNull?.id;
 
   @override
   Widget build(BuildContext context) {
@@ -323,7 +326,9 @@ class _LessonViewState extends ConsumerState<LessonView> {
     final create = widget.create;
     final controller = ref.read(createLessonProvider.notifier);
     final objects = lesson.retainedObjects;
-    final selected = objects.where((o) => o.id == _selectedId).firstOrNull;
+    final selected =
+        objects.where((o) => o.id == _selectedId).firstOrNull ??
+        objects.firstOrNull;
     final busy = create?.working ?? false;
 
     return PageContent(
@@ -343,8 +348,8 @@ class _LessonViewState extends ConsumerState<LessonView> {
           )
         else ...[
           const Text(
-            'Chạm một đồ vật để xem từ và cụm',
-            style: TextStyle(color: _muted, fontSize: 13),
+            'Chạm vào tên trên ảnh hoặc ở đây để xem cụm từ',
+            style: TextStyle(color: _muted, fontSize: 14),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -355,9 +360,7 @@ class _LessonViewState extends ConsumerState<LessonView> {
                 ChoiceChip(
                   label: Text(o.word),
                   selected: o.id == selected?.id,
-                  onSelected: (_) => setState(
-                    () => _selectedId = o.id == _selectedId ? null : o.id,
-                  ),
+                  onSelected: (_) => setState(() => _selectedId = o.id),
                 ),
             ],
           ),
@@ -430,20 +433,23 @@ class _LabelledPhotoState extends State<_LabelledPhoto> {
   @override
   Widget build(BuildContext context) {
     final size = _size;
+    // As large as the screen allows: the bigger the photo, the easier the
+    // dots and tags are to see and to tap.
+    final maxHeight = math.min(MediaQuery.sizeOf(context).height * 0.62, 580.0);
     final photo = ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: size == null
           // Until the real size is known no label is drawn, so a box can
           // never sit on the wrong spot; the chip list below still works.
           ? ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 360),
+              constraints: BoxConstraints(maxHeight: maxHeight),
               child: _PhotoFile(
                 path: widget.lesson.imagePath,
                 fit: BoxFit.contain,
               ),
             )
           : ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 360),
+              constraints: BoxConstraints(maxHeight: maxHeight),
               child: Center(
                 child: AspectRatio(
                   aspectRatio: size.width / size.height,
@@ -490,15 +496,27 @@ class _ObjectCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // The word is only the way in; the phrases are what is learned.
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                child: Text(
-                  object.word,
-                  style: const TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
-                    color: _ink,
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: object.word,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: _ink,
+                        ),
+                      ),
+                      TextSpan(
+                        text: '   ${object.wordIpa}',
+                        style: const TextStyle(color: _muted, fontSize: 14),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -510,15 +528,21 @@ class _ObjectCard extends StatelessWidget {
               ),
             ],
           ),
-          Text(object.wordIpa, style: const TextStyle(color: _muted)),
-          const SizedBox(height: 4),
-          Text(object.wordMeaning),
-          const Divider(height: 28),
+          Text(
+            object.wordMeaning,
+            style: const TextStyle(fontSize: 15, color: _muted),
+          ),
+          const SizedBox(height: 14),
           for (final phrase in object.phrases)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F1),
+                borderRadius: BorderRadius.circular(14),
+              ),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   if (editable)
                     Checkbox(
@@ -533,15 +557,38 @@ class _ObjectCard extends StatelessWidget {
                         Text(
                           phrase.english,
                           style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 20,
+                            height: 1.25,
+                            fontWeight: FontWeight.w800,
+                            color: _ink,
                           ),
                         ),
+                        const SizedBox(height: 2),
+                        Text(
+                          phrase.meaning,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            height: 1.3,
+                            color: _ink,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
                         Text(
                           phrase.ipa,
                           style: const TextStyle(color: _muted, fontSize: 14),
                         ),
-                        Text(phrase.meaning),
+                        if (phrase.focus)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 6),
+                            child: Text(
+                              'Có trong đoạn văn bên dưới',
+                              style: TextStyle(
+                                color: Color(0xFF2F6B4F),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
