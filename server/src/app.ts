@@ -6,6 +6,7 @@ import { ApiError } from './errors.js';
 import { stripMetadata } from './image.js';
 import { RateLimiter } from './ratelimit.js';
 import { ParagraphRequestSchema } from './schema.js';
+import { TEST_PAGE_HTML } from './test-page.js';
 import { shortHash, type LessonService, type Logger } from './service.js';
 import type { Store } from './store.js';
 import type { Clock } from './time.js';
@@ -52,6 +53,21 @@ export function createApp(deps: AppDeps): Hono<Env> {
   app.notFound(() => fail(new ApiError(404, 'invalid_request', 'Unknown endpoint.')));
 
   app.get('/healthz', (c) => c.json({ ok: true }));
+
+  if (config.testPage) {
+    // A browser client for trying the flow (also from a phone through the
+    // tunnel). Only this page's own script may run, and it may only talk to
+    // this server.
+    app.get('/test', (c) =>
+      c.html(TEST_PAGE_HTML, 200, {
+        'cache-control': 'no-store',
+        'content-security-policy':
+          "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+          "img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; " +
+          "form-action 'none'; frame-ancestors 'none'",
+      }),
+    );
+  }
 
   app.use('/v1/*', async (c, next) => {
     if (!apiLimiter.take(clientIp(c))) {
@@ -107,12 +123,13 @@ export function createApp(deps: AppDeps): Hono<Env> {
       if (!image) {
         throw new ApiError(400, 'invalid_image', 'Send a valid JPEG or PNG photo.');
       }
-      const { lesson, quota } = await service.createLesson({
+      const { lesson, quota, models } = await service.createLesson({
         installId: c.get('installId'),
         requestId,
         image,
       });
-      return c.json({ requestId, lesson, quota });
+      // Which model(s) answered is only shown to the browser test page.
+      return c.json({ requestId, lesson, quota, ...(config.testPage ? { debug: { models } } : {}) });
     },
   );
 

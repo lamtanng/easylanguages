@@ -282,7 +282,7 @@ String slugify(String text) {
 /// Checks a generated lesson before it is shown (spec 10.2). A schema-valid
 /// answer is not proof that the English or IPA is right; that needs a
 /// separate language review.
-List<String> lessonProblems(Lesson lesson, {int maxObjects = 5}) {
+List<String> lessonProblems(Lesson lesson, {int maxObjects = 8}) {
   final problems = <String>[];
   final objects = lesson.retainedObjects;
   if (objects.isEmpty) problems.add('Không có đồ vật nào.');

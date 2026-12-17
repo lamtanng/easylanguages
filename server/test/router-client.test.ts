@@ -110,6 +110,39 @@ describe('HttpRouterClient', () => {
     });
   });
 
+  describe('retry hint', () => {
+    async function failWith(status: number, body: unknown, headers: Record<string, string> = {}) {
+      const received: unknown[] = [];
+      const fetchImpl = (async () =>
+        new Response(JSON.stringify(body), { status, headers })) as unknown as typeof fetch;
+      try {
+        await new HttpRouterClient('http://router.test/v1', 'k', fetchImpl).complete(request());
+      } catch (error) {
+        received.push(error);
+      }
+      return received[0] as RouterError;
+    }
+
+    it('reads the wait from a provider message', async () => {
+      const quota = {
+        error: { message: '[gemini/m] [429]: You exceeded your current quota (reset after 2m 8s)' },
+      };
+      expect((await failWith(503, quota)).retryAfterMs).toBe(128_000);
+      expect((await failWith(503, { error: { message: 'reset after 10s' } })).retryAfterMs).toBe(10_000);
+      expect((await failWith(503, { error: { message: 'reset after 1h 2m' } })).retryAfterMs).toBe(3_720_000);
+    });
+
+    it('reads a Retry-After header in seconds', async () => {
+      expect((await failWith(429, {}, { 'retry-after': '7' })).retryAfterMs).toBe(7000);
+    });
+
+    it('has no hint when there is none, and never puts the body in the message', async () => {
+      const error = await failWith(503, { error: { message: 'prompt text: my secret photo notes' } });
+      expect(error.retryAfterMs).toBeUndefined();
+      expect(error.message).toBe('Router answered HTTP 503.');
+    });
+  });
+
   it('reports a timeout when the router is too slow', async () => {
     const { url } = await listen((_, respond) => respond(200, ok('{}'), 500));
     const error = await new HttpRouterClient(url, 'k')

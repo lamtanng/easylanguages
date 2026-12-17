@@ -62,6 +62,54 @@ export function pointToBox(point: LessonObject['point']): LessonObject['box'] {
 /** Two objects pointed at (almost) the same spot means one of them is wrong. */
 const MIN_POINT_DISTANCE = 0.05;
 
+/**
+ * An article, a describing word and a noun ("a big bag"): no verb, no
+ * preposition, so it teaches little. Prompts steer away from these; this is how
+ * tests and the model comparison count them.
+ */
+const FILLER_PHRASE =
+  /^(a|an|the|my) (big|small|large|little|new|old|nice|beautiful|good|great|tall|long|wide|short|heavy|light|green|red|blue|black|white|yellow|brown|grey|gray|wooden|round|soft|hard|clean|dirty|empty|full|pretty|cute|lovely|tiny|huge) [a-z]+$/i;
+
+export function isFillerPhrase(phrase: string): boolean {
+  return FILLER_PHRASE.test(phrase.trim());
+}
+
+const PLACES =
+  'on|in|near|by|under|at|next to|behind|in front of|beside|above|below|inside|outside|against';
+/** "a book on the table": a noun placed somewhere. True but trivial, and boring when every phrase has this shape. */
+const FORMULAIC_PLACE = new RegExp(`^(a|an|the|my) [a-z]+ (${PLACES}) (the|a|an|my) [a-z]+$`, 'i');
+
+export type PhraseIssue = 'filler' | 'formulaic' | 'bare-place' | 'off-topic' | 'length';
+
+/** A preposition and a noun with nothing else: "behind the tree", "inside the bag". */
+const BARE_PLACE = new RegExp(`^(${PLACES}) (the|a|an|my) [a-z]+$`, 'i');
+/** Fixed expressions that are worth learning as they are. */
+const FIXED_PLACE =
+  /^(at|in|by|on) (the|a|my) (table|desk|window|door|kitchen|park|garden|corner|bed|office|station|shop|floor|wall|street|bus|train)$/i;
+
+/**
+ * Quality problems of one phrase for an object. Not validation: these only
+ * count how often a model writes weak phrases, so prompts can be tuned.
+ *  - filler: adjective + noun ("a big bag")
+ *  - formulaic: the noun-on-the-place shape ("a book on the table")
+ *  - bare-place: preposition + noun ("behind the tree") unless a fixed expression ("at the table")
+ *  - off-topic: the phrase does not contain the object's word
+ *  - length: fewer than 2 or more than 5 words
+ */
+export function phraseIssues(phrase: string, word: string): PhraseIssue[] {
+  const text = phrase.trim().toLowerCase();
+  const issues: PhraseIssue[] = [];
+  if (isFillerPhrase(text)) issues.push('filler');
+  if (FORMULAIC_PLACE.test(text)) issues.push('formulaic');
+  if (BARE_PLACE.test(text) && !FIXED_PLACE.test(text)) issues.push('bare-place');
+  const w = word.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, (c) => '\\' + c);
+  const stem = w.endsWith('y') ? `(${w}|${w.slice(0, -1)}ies)` : `${w}(s|es)?`;
+  if (!new RegExp(`\\b${stem}\\b`).test(text)) issues.push('off-topic');
+  const words = text.split(/\s+/).length;
+  if (words < 2 || words > 5) issues.push('length');
+  return issues;
+}
+
 const clean = (s: string): string => s.trim().replace(/\s+/g, ' ');
 
 /** Turns the model's answer into the contract shape with stable ids. */

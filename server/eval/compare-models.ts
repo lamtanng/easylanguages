@@ -14,7 +14,7 @@ import { modelLessonJsonSchema, ModelLessonSchema } from '../src/schema.js';
 import { lessonSystemPrompt, lessonUserMessage } from '../src/prompts.js';
 import { HttpRouterClient } from '../src/router-client.js';
 import { extractJson } from '../src/router-client.js';
-import { coerceLesson, lessonProblems, normalize } from '../src/validate.js';
+import { coerceLesson, lessonProblems, normalize, phraseIssues, type PhraseIssue } from '../src/validate.js';
 
 process.loadEnvFile('.env');
 const base = (process.env.ROUTER_BASE_URL ?? '').trim().replace(/\/+$/, '');
@@ -47,6 +47,11 @@ interface Row {
   hits: number;
   scored: number;
   objects: string;
+  /** Object count, phrases that are only an adjective plus a noun, and a readable dump. */
+  count: number;
+  issues: Record<PhraseIssue, number>;
+  detail: string;
+  problems: string[];
 }
 const rows: Row[] = [];
 const router = new HttpRouterClient(base, key);
@@ -56,12 +61,12 @@ for (const model of models) {
     const mime = extname(file).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg';
     const dataUrl = `data:${mime};base64,${readFileSync(join(folder, file)).toString('base64')}`;
     const started = Date.now();
-    const row: Row = { model, file, status: '', ms: 0, hits: 0, scored: 0, objects: '' };
+    const row: Row = { model, file, status: '', ms: 0, hits: 0, scored: 0, objects: '', count: 0, issues: { filler: 0, formulaic: 0, 'bare-place': 0, 'off-topic': 0, length: 0 }, detail: '', problems: [] };
     try {
       const answer = await router.complete({
         model,
         messages: [
-          { role: 'system', content: lessonSystemPrompt(5) },
+          { role: 'system', content: lessonSystemPrompt(8) },
           lessonUserMessage(dataUrl),
         ],
         schemaName: 'lesson',
@@ -74,9 +79,19 @@ for (const model of models) {
       row.tokensOut = answer.completionTokens;
       try {
         const parsed = ModelLessonSchema.parse(coerceLesson(extractJson(answer.text)));
-        const lesson = normalize(parsed, 5);
-        const problems = lessonProblems(lesson, 5);
+        const lesson = normalize(parsed, 8);
+        const problems = lessonProblems(lesson, 8);
         row.status = problems.length === 0 ? 'valid' : `invalid (${problems.length})`;
+        row.count = lesson.objects.length;
+        row.problems = problems;
+        for (const o of lesson.objects) {
+          for (const p of o.phrases) for (const issue of phraseIssues(p.english, o.word)) row.issues[issue]++;
+        }
+        row.detail =
+          lesson.objects
+            .map((o) => `    - ${o.word}: ★ ${o.phrases.find((p) => p.focus)?.english} | ${o.phrases.find((p) => !p.focus)?.english}`)
+            .join('\n') +
+          '\n    > ' + lesson.paragraph.sentences.map((x) => x.english).join(' ');
         row.objects = lesson.objects
           .map((o) => {
             const boxes = (labels[file] ?? []).filter((l) => canon(l.word) === canon(o.word));
@@ -106,6 +121,8 @@ for (const model of models) {
         `in ${row.tokensIn ?? '-'} out ${row.tokensOut ?? '-'}  on target ${row.hits}/${row.scored}`,
     );
     if (row.objects) console.log(`    ${row.objects}`);
+    if (process.env.VERBOSE && row.detail) console.log(row.detail);
+    for (const problem of row.problems) console.log(`    ! ${problem}`);
     rows.push(row);
   }
 }
@@ -119,7 +136,11 @@ for (const model of models) {
   const ms = mine.filter((r) => r.ms > 0).map((r) => r.ms);
   const avg = ms.length ? Math.round(ms.reduce((a, b) => a + b, 0) / ms.length) : 0;
   const tin = mine.reduce((n, r) => n + (r.tokensIn ?? 0), 0);
+  const okRows = mine.filter((r) => r.count > 0);
+  const avgObjects = okRows.length ? (okRows.reduce((n, r) => n + r.count, 0) / okRows.length).toFixed(1) : '-';
+  const bad = (k: PhraseIssue) => mine.reduce((n, r) => n + r.issues[k], 0);
+  const phrases = okRows.reduce((n, r) => n + r.count * 2, 0);
   console.log(
-    `${model.padEnd(36)} valid ${valid}/${mine.length}  on target ${hits}/${scored}  avg ${avg} ms  prompt tokens ${tin}`,
+    `${model.padEnd(36)} valid ${valid}/${mine.length}  on target ${hits}/${scored}  avg ${avg} ms  objects/photo ${avgObjects}  phrases: filler ${bad('filler')} formulaic ${bad('formulaic')} bare-place ${bad('bare-place')} off-topic ${bad('off-topic')} length ${bad('length')} of ${phrases}  prompt tokens ${tin}`,
   );
 }

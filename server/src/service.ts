@@ -81,8 +81,9 @@ export class LessonService {
     installId: string;
     requestId: string;
     image: CleanImage;
-  }): Promise<{ lesson: LessonContent; quota: QuotaInfo }> {
+  }): Promise<{ lesson: LessonContent; quota: QuotaInfo; models: string[] }> {
     const { config } = this.deps;
+    let models: string[] = [];
     const dataUrl = `data:${args.image.mime};base64,${args.image.data.toString('base64')}`;
     const lesson = await this.run<LessonContent>(
       'lesson',
@@ -94,7 +95,7 @@ export class LessonService {
           { role: 'system', content: system },
           lessonUserMessage(dataUrl),
         ];
-        return this.generate(run, {
+        const out = await this.generate(run, {
           model: config.visionModel,
           system,
           messages,
@@ -125,9 +126,11 @@ export class LessonService {
             return { ...draft, paragraph };
           },
         });
+        models = [...(run.meta.models ?? [])];
+        return out;
       },
     );
-    return { lesson, quota: this.quota(args.installId) };
+    return { lesson, quota: this.quota(args.installId), models };
   }
 
   async createParagraph(args: {
@@ -323,11 +326,11 @@ export class LessonService {
     // The vision model may have a fallback for when its provider is down or
     // over quota (HTTP errors from the router). A fallback call is a real
     // model call, so it is counted against the daily cap too.
-    const fallback = request.model === config.visionModel ? config.visionFallbackModel : undefined;
+    const fallbacks = request.model === config.visionModel ? config.visionFallbackModels : [];
     // While the primary is known to be failing (a provider quota resets within
-    // seconds), go straight to the fallback instead of failing every call first.
-    const primaryDown = fallback !== undefined && clock().getTime() < this.primaryDownUntil;
-    const models = primaryDown ? [fallback] : fallback ? [request.model, fallback] : [request.model];
+    // seconds), go straight to the fallbacks instead of failing every call first.
+    const primaryDown = fallbacks.length > 0 && clock().getTime() < this.primaryDownUntil;
+    const models = primaryDown ? fallbacks : [request.model, ...fallbacks];
     for (let i = 0; i < models.length; i++) {
       const model = models[i]!;
       if (!store.reserveGlobalCall(run.day, config.dailyGlobalLimit)) {
@@ -350,6 +353,9 @@ export class LessonService {
           extra: model === config.visionModel ? config.visionExtraBody : undefined,
         });
         run.meta.model = result.model ?? run.meta.model;
+        const answered = result.model ?? model;
+        run.meta.models ??= [];
+        if (!run.meta.models.includes(answered)) run.meta.models.push(answered);
         run.meta.promptTokens = (run.meta.promptTokens ?? 0) + (result.promptTokens ?? 0);
         run.meta.completionTokens =
           (run.meta.completionTokens ?? 0) + (result.completionTokens ?? 0);
@@ -363,7 +369,16 @@ export class LessonService {
           throw new ApiError(504, 'timeout', 'Creating the lesson took too long.');
         }
         if (error.kind === 'upstream' && i + 1 < models.length) {
-          this.primaryDownUntil = clock().getTime() + PRIMARY_COOLDOWN_MS;
+          if (model === config.visionModel) {
+            // Respect the provider's own wait, so a quota is not hammered while
+            // it recovers; never less than the default cool-down or more than a
+            // few minutes.
+            const wait = Math.min(
+              Math.max(error.retryAfterMs ?? 0, PRIMARY_COOLDOWN_MS),
+              MAX_PRIMARY_COOLDOWN_MS,
+            );
+            this.primaryDownUntil = clock().getTime() + wait;
+          }
           log('router_fallback', { from: model, to: models[i + 1] });
           continue;
         }
@@ -380,6 +395,8 @@ export class LessonService {
 
 /** How long the primary vision model is skipped after an HTTP error. */
 const PRIMARY_COOLDOWN_MS = 15_000;
+/** The longest the primary is skipped, whatever the provider asks. */
+const MAX_PRIMARY_COOLDOWN_MS = 300_000;
 
 /** Length and edges of a model answer, never its content (debug logging only). */
 function describeAnswerShape(text: string): Record<string, unknown> {

@@ -328,7 +328,7 @@ describe('POST /v1/lessons', () => {
   describe('vision fallback model', () => {
     const settings = {
       visionExtraBody: { reasoning_effort: 'low' },
-      visionFallbackModel: 'fallback-combo',
+      visionFallbackModels: ['fallback-combo'],
     };
 
     it('retries once with the fallback when the provider answers an HTTP error', async () => {
@@ -363,6 +363,54 @@ describe('POST /v1/lessons', () => {
       h.setNow(new Date('2026-12-15T10:00:20+07:00'));
       expect((await h.postLesson(token, 'request-0003')).status).toBe(200);
       expect(h.router.calls[3]!.model).toBe('vision-combo');
+    });
+
+    it('keeps skipping the primary for as long as the provider asked, up to 5 minutes', async () => {
+      const quota = new RouterError('upstream', 'Router answered HTTP 503.', 120_000);
+      const h = makeHarness([quota, sampleModelLesson, sampleModelLesson, sampleModelLesson], settings);
+      const token = await h.install();
+      expect((await h.postLesson(token, 'request-0001')).status).toBe(200);
+
+      // Past the default 15 s but inside the 2 minutes the provider asked for.
+      h.setNow(new Date('2026-12-15T10:01:00+07:00'));
+      expect((await h.postLesson(token, 'request-0002')).status).toBe(200);
+      expect(h.router.calls.map((c) => c.model)).toEqual([
+        'vision-combo',
+        'fallback-combo',
+        'fallback-combo',
+      ]);
+
+      h.setNow(new Date('2026-12-15T10:02:10+07:00'));
+      expect((await h.postLesson(token, 'request-0003')).status).toBe(200);
+      expect(h.router.calls[3]!.model).toBe('vision-combo');
+    });
+
+    it('never skips the primary for longer than 5 minutes', async () => {
+      const longWait = new RouterError('upstream', 'Router answered HTTP 503.', 3_600_000);
+      const h = makeHarness([longWait, sampleModelLesson, sampleModelLesson], settings);
+      const token = await h.install();
+      expect((await h.postLesson(token, 'request-0001')).status).toBe(200);
+      h.setNow(new Date('2026-12-15T10:05:10+07:00'));
+      expect((await h.postLesson(token, 'request-0002')).status).toBe(200);
+      expect(h.router.calls[2]!.model).toBe('vision-combo');
+    });
+
+    it('tries a chain of fallbacks in order', async () => {
+      const down = new RouterError('upstream', 'Router answered HTTP 503.');
+      const h = makeHarness([down, down, sampleModelLesson], {
+        ...settings,
+        visionFallbackModels: ['second-combo', 'third-combo'],
+      });
+      const token = await h.install();
+      expect((await h.postLesson(token, 'request-0001')).status).toBe(200);
+      expect(h.router.calls.map((c) => c.model)).toEqual([
+        'vision-combo',
+        'second-combo',
+        'third-combo',
+      ]);
+      // While the primary is skipped the next request starts at the first fallback.
+      expect((await h.postLesson(token, 'request-0002')).status).toBe(200);
+      expect(h.router.calls[3]!.model).toBe('second-combo');
     });
 
     it('does not fall back on a timeout, which would only take longer', async () => {
@@ -404,6 +452,58 @@ describe('POST /v1/lessons', () => {
       expect(res.status).toBe(502);
       expect(h.router.calls).toHaveLength(1);
       expect(h.router.calls[0]!.model).toBe('text-combo');
+    });
+  });
+
+  describe('browser test page', () => {
+    it('is not served unless TEST_PAGE is on', async () => {
+      const h = makeHarness([sampleModelLesson]);
+      expect((await h.app.request('/test')).status).toBe(404);
+    });
+
+    it('is served as HTML that may only run its own script and call this server', async () => {
+      const h = makeHarness([sampleModelLesson], { testPage: true });
+      const res = await h.app.request('/test');
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toContain('text/html');
+      const csp = res.headers.get('content-security-policy')!;
+      expect(csp).toContain("default-src 'none'");
+      expect(csp).toContain("connect-src 'self'");
+      expect(csp).toContain("frame-ancestors 'none'");
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      const html = await res.text();
+      expect(html).toContain('/v1/lessons');
+      expect(html).toContain('/v1/lessons/paragraph');
+      expect(html).toContain('capture="environment"');
+    });
+
+    it('tells the page which models answered, and only when the page is on', async () => {
+      const on = makeHarness([sampleModelLesson], { testPage: true });
+      const body = await json(await on.postLesson(await on.install(), 'request-0001'));
+      expect(body.debug).toEqual({ models: ['fake-model'] });
+
+      const off = makeHarness([sampleModelLesson]);
+      const plain = await json(await off.postLesson(await off.install(), 'request-0001'));
+      expect(plain).not.toHaveProperty('debug');
+    });
+
+    it('lists every model used when a fallback answered', async () => {
+      const h = makeHarness(
+        [new RouterError('upstream', 'HTTP 503'), sampleModelLesson],
+        { testPage: true, visionFallbackModels: ['fallback-combo'] },
+      );
+      const body = await json(await h.postLesson(await h.install(), 'request-0001'));
+      // Only models that answered are listed; the failed primary is not.
+      expect(body.debug.models).toEqual(['fake-model']);
+    });
+
+    it('has a script that parses, and never puts server text on the page as HTML', async () => {
+      const h = makeHarness([sampleModelLesson], { testPage: true });
+      const html = await (await h.app.request('/test')).text();
+      const script = /<script>([\s\S]*)<\/script>/.exec(html)![1]!;
+      // Compiles without running; a syntax error would break the whole page.
+      expect(() => new Function(script)).not.toThrow();
+      expect(script).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
     });
   });
 

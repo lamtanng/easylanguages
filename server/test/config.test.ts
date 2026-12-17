@@ -18,11 +18,19 @@ describe('loadConfig', () => {
     expect(config.visionExtraBody).toEqual({ reasoning_effort: 'low' });
   });
 
+  it('serves the test page only when asked', () => {
+    expect(loadConfig(base).testPage).toBe(false);
+    expect(loadConfig({ ...base, TEST_PAGE: 'true' }).testPage).toBe(true);
+  });
+
   it('reads an optional fallback model', () => {
-    expect(loadConfig(base).visionFallbackModel).toBeUndefined();
-    expect(loadConfig({ ...base, VISION_FALLBACK_MODEL: 'kr/claude-haiku-4.5' }).visionFallbackModel).toBe(
+    expect(loadConfig(base).visionFallbackModels).toEqual([]);
+    expect(loadConfig({ ...base, VISION_FALLBACK_MODEL: 'kr/claude-haiku-4.5' }).visionFallbackModels).toEqual([
       'kr/claude-haiku-4.5',
-    );
+    ]);
+    expect(
+      loadConfig({ ...base, VISION_FALLBACK_MODEL: ' a/one , b/two ,, ' }).visionFallbackModels,
+    ).toEqual(['a/one', 'b/two']);
   });
 
   it.each(['not json', '[1,2]', '"low"', '5'])('rejects %s', (value) => {

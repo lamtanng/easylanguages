@@ -15,7 +15,7 @@ export const EXAMPLE_LESSON: ModelLesson = {
       point: { x: 170, y: 290 },
       phrases: [
         { english: 'turn on the lamp', meaning: 'bật đèn', ipa: '/tɜːrn ɑːn ðə læmp/', focus: true },
-        { english: 'a small lamp', meaning: 'một cái đèn nhỏ', ipa: '/ə smɔːl læmp/', focus: false },
+        { english: 'switch off the lamp', meaning: 'tắt đèn', ipa: '/swɪtʃ ɔːf ðə læmp/', focus: false },
       ],
     },
     {
@@ -25,7 +25,7 @@ export const EXAMPLE_LESSON: ModelLesson = {
       point: { x: 600, y: 650 },
       phrases: [
         { english: 'sit on the sofa', meaning: 'ngồi trên ghế sofa', ipa: '/sɪt ɑːn ðə ˈsoʊfə/', focus: true },
-        { english: 'a soft sofa', meaning: 'một cái ghế sofa mềm', ipa: '/ə sɔːft ˈsoʊfə/', focus: false },
+        { english: 'buy a sofa', meaning: 'mua một cái ghế sofa', ipa: '/baɪ ə ˈsoʊfə/', focus: false },
       ],
     },
     {
@@ -35,21 +35,61 @@ export const EXAMPLE_LESSON: ModelLesson = {
       point: { x: 850, y: 500 },
       phrases: [
         { english: 'water the plant', meaning: 'tưới cây', ipa: '/ˈwɔːtər ðə plænt/', focus: true },
-        { english: 'a green plant', meaning: 'một cây xanh', ipa: '/ə ɡriːn plænt/', focus: false },
+        { english: 'take care of the plant', meaning: 'chăm sóc cái cây', ipa: '/teɪk kɛr əv ðə plænt/', focus: false },
+      ],
+    },
+    {
+      word: 'rug',
+      wordMeaning: 'tấm thảm',
+      wordIpa: '/rʌɡ/',
+      point: { x: 450, y: 880 },
+      phrases: [
+        { english: 'lie on the rug', meaning: 'nằm trên tấm thảm', ipa: '/laɪ ɑːn ðə rʌɡ/', focus: true },
+        { english: 'roll up the rug', meaning: 'cuộn tấm thảm lại', ipa: '/roʊl ʌp ðə rʌɡ/', focus: false },
+      ],
+    },
+    {
+      word: 'window',
+      wordMeaning: 'cửa sổ',
+      wordIpa: '/ˈwɪndoʊ/',
+      point: { x: 300, y: 100 },
+      phrases: [
+        { english: 'open the window', meaning: 'mở cửa sổ', ipa: '/ˈoʊpən ðə ˈwɪndoʊ/', focus: true },
+        { english: 'look out of the window', meaning: 'nhìn ra ngoài cửa sổ', ipa: '/lʊk aʊt əv ðə ˈwɪndoʊ/', focus: false },
+      ],
+    },
+    {
+      word: 'clock',
+      wordMeaning: 'đồng hồ',
+      wordIpa: '/klɑːk/',
+      point: { x: 700, y: 120 },
+      phrases: [
+        { english: 'check the clock', meaning: 'xem đồng hồ', ipa: '/tʃek ðə klɑːk/', focus: true },
+        { english: 'set the clock', meaning: 'chỉnh đồng hồ', ipa: '/set ðə klɑːk/', focus: false },
       ],
     },
   ],
   paragraph: {
     sentences: [
       {
-        english: 'I turn on the lamp in the evening.',
+        english: 'I open the window and check the clock.',
+        vietnamese: 'Tôi mở cửa sổ và xem đồng hồ.',
+        ipa: '/aɪ ˈoʊpən ðə ˈwɪndoʊ ænd tʃek ðə klɑːk/',
+      },
+      {
+        english: 'In the evening, I turn on the lamp.',
         vietnamese: 'Buổi tối, tôi bật đèn.',
-        ipa: '/aɪ tɜːrn ɑːn ðə læmp ɪn ðiː ˈiːvnɪŋ/',
+        ipa: '/ɪn ðiː ˈiːvnɪŋ aɪ tɜːrn ɑːn ðə læmp/',
       },
       {
         english: 'Then I sit on the sofa and read.',
         vietnamese: 'Sau đó tôi ngồi trên ghế sofa và đọc sách.',
         ipa: '/ðen aɪ sɪt ɑːn ðə ˈsoʊfə ænd riːd/',
+      },
+      {
+        english: 'Sometimes I lie on the rug.',
+        vietnamese: 'Thỉnh thoảng tôi nằm trên tấm thảm.',
+        ipa: '/ˈsʌmtaɪmz aɪ laɪ ɑːn ðə rʌɡ/',
       },
       {
         english: 'Before bed, I water the plant.',
@@ -77,20 +117,23 @@ const SHARED_RULES = `
 - Answer with the JSON object only.`;
 
 export function lessonSystemPrompt(maxObjects: number): string {
+  const minObjects = Math.min(5, maxObjects);
   return `You create a short English lesson from ONE photo.
 
 Objects:
-- Choose 3 clear, common, useful objects (fewer if fewer are clearly visible, never more than ${maxObjects}). Never invent an object that is not visible. Skip brands, people, faces and anything personal.
+- Choose ${minObjects} to ${maxObjects} clear, common, useful objects that a learner can name: furniture, devices, clothes, food, plants, vehicles, tools. Count every separate, clearly visible one: about ${Math.min(maxObjects, 7)} on a busy photo, ${minObjects} on a simple one, fewer than ${minObjects} only if the photo really has fewer. Never invent an object that is not visible. Skip brands, people, faces and anything personal.
 - "word": the singular lowercase English noun. "wordMeaning": Vietnamese meaning that fits this photo. "wordIpa": IPA of the word.
 - "point": where the object is on the whole image, as INTEGERS from 0 to 1000: "x" (0 = left edge, 1000 = right edge) and "y" (0 = top edge, 1000 = bottom edge), so the middle of the image is x 500, y 500. Put the point on the visible body of the object, near its middle, never on empty space or on another object. If there are several of the same kind, choose the most prominent one. Every object needs its own, different point.
 
 Phrases (exactly 2 per object):
-- Common, natural phrases usable at A1-A2 that include the articles/prepositions they need, for example "at my desk", "use my laptop", "a cup of tea".
-- Exactly one phrase per object has "focus": true. Each phrase has "english", "meaning" (Vietnamese) and "ipa".
+- Both phrases are chunks that native speakers really say and a learner can reuse at A1-A2. Both contain the object word, with the articles and prepositions they need. Never invent a collocation just to have a verb ("clean the path" is not natural); when no action fits, use a place phrase ("at the table", "in the park").
+- The two phrases of an object have DIFFERENT patterns. Prefer a second verb phrase with a different verb ("take off the helmet", "fix the bike"), a verb + preposition chunk ("look out of the window", "take care of the plant"), a phrasal verb ("turn on", "put on", "roll up") or a quantity chunk ("a pair of shoes", "a cup of tea"). A bare place phrase (preposition + noun, like "behind the tree", "inside the bag", "on the laptop") is allowed only for fixed expressions learners really need ("at the table", "at my desk", "in the park", "by the window"). Across the whole lesson do not use the same pattern for more than two objects.
+- Never write a scene description such as "a book on the table" (a noun + where it is), and never an adjective + noun such as "a big bag", "a new laptop" or "a green plant": a learner gets nothing to reuse from them. Mention a colour or size only inside a verb phrase and only if it is clearly visible.
+- Exactly one phrase per object has "focus": true: a concrete everyday action done with the object ("water the plant", "wear a helmet"), preferably not a vague verb such as "look at", "see" or "have". Each phrase has "english", "meaning" (Vietnamese) and "ipa".
 - A phrase may describe a way to use the object; it does not claim the action is happening in the photo.
 
 Paragraph:
-- 3-4 short sentences (about 35-65 words) in one everyday situation inspired by the photo.
+- 4-6 short sentences (about 50-100 words, never more than 6 sentences) in one everyday situation inspired by the photo. With many objects, put two focus phrases in one sentence when it reads naturally. Make it read like a real diary entry with a beginning and an end: link the sentences with words like "then", "after that" and "because", and do not start every sentence with "I".
 - It must contain EVERY focus phrase exactly as written (same words, same order), at least once. Do not force non-focus phrases into it.
 - Copy each focus phrase character for character. Never change its verb form or add words inside it (for "sit on a stool", do not write "sits on a stool" or "sitting on a stool"). Write the paragraph in the first person ("I ...") or with "you" / "let's", so that base-form verbs such as "sit on a stool" or "wear a helmet" fit as written. Before answering, check every focus phrase appears verbatim in the text.
 - Do not state guesses as facts seen in the photo (jobs, relationships, intentions, what is inside a container).
@@ -120,7 +163,7 @@ export function lessonUserMessage(dataUrl: string): ChatMessage {
 
 export const PARAGRAPH_SYSTEM_PROMPT = `You write the paragraph part of an English lesson.
 You get a list of objects, each with one focus phrase.
-- Write 3-4 short sentences (about 35-65 words, fewer if there are few objects) in one everyday situation.
+- Write 3-6 short sentences (about 40-100 words, never more than 6 sentences, fewer if there are few objects) in one everyday situation. With many objects, put two focus phrases in one sentence when it reads naturally. Make it read like a real diary entry with a beginning and an end: link the sentences with words like "then", "after that" and "because", and do not start every sentence with "I".
 - It must contain EVERY focus phrase exactly as written (same words, same order), at least once.
 - Copy each focus phrase character for character. Never change its verb form or add words inside it (for "sit on a stool", do not write "sits on a stool" or "sitting on a stool"). Write the paragraph in the first person ("I ...") or with "you" / "let's", so that base-form verbs such as "sit on a stool" or "wear a helmet" fit as written. Before answering, check every focus phrase appears verbatim in the text.
 - Do not state guesses as facts (jobs, relationships, intentions).

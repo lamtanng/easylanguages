@@ -105,6 +105,35 @@ List<PlacedLabel> placeLabels(
     }
     (top ? topIndexes : bottomIndexes).add(i);
   }
+
+  // With many objects one rail can run out of room (all dots in one half).
+  // Move the labels whose dots are closest to the other edge across, as long
+  // as that rail would not sit on top of their dot.
+  double load(List<int> indexes) =>
+      indexes.fold(0.0, (sum, i) => sum + labelWidth(objects[i])) +
+      kLabelGap * math.max(0, indexes.length - 1);
+  void balance(List<int> from, List<int> to, {required bool fromTop}) {
+    while (from.length > 1 && load(from) > size.width) {
+      int? pick;
+      for (final i in from) {
+        final dy = anchors[i].dy;
+        final allowed = fromTop
+            ? dy <= size.height - _railClearance
+            : dy >= _railClearance;
+        if (!allowed) continue;
+        final closer = pick == null
+            ? true
+            : (fromTop ? dy > anchors[pick].dy : dy < anchors[pick].dy);
+        if (closer) pick = i;
+      }
+      if (pick == null) break;
+      from.remove(pick);
+      to.add(pick);
+    }
+  }
+
+  balance(topIndexes, bottomIndexes, fromTop: true);
+  balance(bottomIndexes, topIndexes, fromTop: false);
   final placed = List<PlacedLabel?>.filled(objects.length, null);
 
   void rail(List<int> indexes, {required bool onTop}) {

@@ -31,6 +31,8 @@ export class RouterError extends Error {
   constructor(
     readonly kind: RouterErrorKind,
     message: string,
+    /** How long the provider asked callers to wait (a quota or rate limit). */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
   }
@@ -114,11 +116,12 @@ export class HttpRouterClient implements RouterClient {
       return fail(0, new RouterError('upstream', `Router unreachable: ${describe(error)}`));
     }
     if (!response.ok) {
-      // The body is not logged: it can echo prompt content.
-      await response.body?.cancel().catch(() => undefined);
+      // The body is never logged (it can echo prompt content); only a wait
+      // hint is read from it.
+      const retryAfterMs = await readRetryHint(response);
       return fail(
         response.status,
-        new RouterError('upstream', `Router answered HTTP ${response.status}.`),
+        new RouterError('upstream', `Router answered HTTP ${response.status}.`, retryAfterMs),
       );
     }
     let payload: unknown;
@@ -143,6 +146,30 @@ export class HttpRouterClient implements RouterClient {
 }
 
 const fail = (status: number, error: RouterError) => ({ ok: false as const, status, error });
+const UNIT_MS: Record<string, number> = { h: 3_600_000, m: 60_000, s: 1000 };
+
+/**
+ * How long to wait before calling again, from a Retry-After header (seconds)
+ * or a provider message such as "reset after 2m 8s". Nothing else is taken
+ * from the body.
+ */
+async function readRetryHint(response: Response): Promise<number | undefined> {
+  const header = Number(response.headers.get('retry-after'));
+  if (Number.isFinite(header) && header > 0) return Math.round(header * 1000);
+  try {
+    const text = (await response.text()).slice(0, 4000);
+    const phrase = /reset after ((?:\d+\s*[hms]\s*)+)/i.exec(text)?.[1];
+    if (!phrase) return undefined;
+    let total = 0;
+    for (const [, n, unit] of phrase.matchAll(/(\d+)\s*([hms])/gi)) {
+      total += Number(n) * UNIT_MS[unit!.toLowerCase()]!;
+    }
+    return total > 0 ? total : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 function readCompletion(payload: unknown): CompletionResult | null {

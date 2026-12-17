@@ -27,6 +27,8 @@ export const testConfig: Config = {
   resultTtlMs: 24 * 3_600_000,
   trustProxy: false,
   logValidationDetails: false,
+  testPage: false,
+  visionFallbackModels: [],
 };
 
 export const sampleModelLesson: ModelLesson = {

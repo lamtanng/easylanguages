@@ -47,33 +47,48 @@ void main() {
     );
   });
 
-  test('more than five objects is rejected', () async {
+  Lesson withObjectCount(Lesson lesson, int count) => lesson.copyWith(
+    objects: [
+      for (var i = 0; i < count; i++)
+        LessonObject(
+          id: 'o$i',
+          word: 'w$i',
+          wordMeaning: 'm',
+          wordIpa: '/w/',
+          box: const NormBox(0, 0, 0.1, 0.1),
+          phrases: lesson.objects.first.phrases
+              .map(
+                (p) => LessonPhrase(
+                  id: '${p.id}-$i',
+                  english: p.english,
+                  meaning: p.meaning,
+                  ipa: p.ipa,
+                  focus: p.focus,
+                  selected: p.selected,
+                ),
+              )
+              .toList(),
+        ),
+    ],
+  );
+
+  test('up to eight objects are accepted by the count rule', () async {
     final lesson = await sample();
-    final many = lesson.copyWith(
-      objects: [
-        for (var i = 0; i < 6; i++)
-          LessonObject(
-            id: 'o$i',
-            word: 'w$i',
-            wordMeaning: 'm',
-            wordIpa: '/w/',
-            box: const NormBox(0, 0, 0.1, 0.1),
-            phrases: lesson.objects.first.phrases
-                .map(
-                  (p) => LessonPhrase(
-                    id: '${p.id}-$i',
-                    english: p.english,
-                    meaning: p.meaning,
-                    ipa: p.ipa,
-                    focus: p.focus,
-                    selected: p.selected,
-                  ),
-                )
-                .toList(),
-          ),
-      ],
+    for (final count in [5, 8]) {
+      expect(
+        lessonProblems(withObjectCount(lesson, count)).join(),
+        isNot(contains('Có hơn')),
+        reason: '$count objects',
+      );
+    }
+  });
+
+  test('more than eight objects is rejected', () async {
+    final lesson = await sample();
+    expect(
+      lessonProblems(withObjectCount(lesson, 9)).join(),
+      contains('hơn 8'),
     );
-    expect(lessonProblems(many).join(), contains('hơn 5'));
   });
 
   test('removing an object marks the paragraph stale', () async {

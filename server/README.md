@@ -7,6 +7,12 @@ iPhone app ──HTTPS──▶ server này ──mạng nội bộ──▶ 9Ro
                       token · hạn mức · idempotency · kiểm tra JSON
 ```
 
+## Trang test trên trình duyệt
+
+Đặt `TEST_PAGE=true` trong `.env`, khởi động lại server rồi mở `http://localhost:8080/test`, hoặc `https://<địa-chỉ-ngrok>/test` trên điện thoại (Safari trên iPhone dùng được, không cần Sideloadly).
+
+Trang cho phép chụp hoặc chọn ảnh, gửi tới server, xem bài với chấm và mũi tên chỉ đồ vật, thẻ từ và cụm, đoạn văn có in đậm cụm trọng tâm, nghe phát âm (giọng en-US của trình duyệt), bỏ đồ vật sai rồi tạo lại đoạn văn, và xem JSON thô. Đây là **client test riêng cho API**, không phải app Flutter: không có lưu trữ ngoài token trong `localStorage`, và quy tắc xếp nhãn được viết lại bằng JavaScript theo đúng quy tắc của app. Nó không thay cho việc thử app trên máy thật. Trang chỉ chạy script của chính nó và chỉ gọi API của server này (CSP). Chữ từ server được đưa lên trang bằng `textContent`, không bao giờ là HTML.
+
 ## Chạy thử không cần model thật
 
 ```sh
@@ -25,14 +31,15 @@ npm test                       # 50 test, không cần mạng
 | `ROUTER_BASE_URL`, `ROUTER_API_KEY` | Endpoint (có `/v1`) và key của 9Router. **Secret**, không commit |
 | `VISION_MODEL` | Tên model/combo cho bước đọc ảnh. **Chỉ gồm model vision**, nếu không router có thể xoay sang model không đọc được ảnh |
 | `VISION_EXTRA_BODY` | Một đối tượng JSON gộp thêm vào yêu cầu gọi model nhìn ảnh, ví dụ `{"reasoning_effort":"low"}`. Với Gemini, mức suy nghĩ thấp nhanh hơn nhiều mà vẫn chỉ điểm đúng trong lần thử |
-| `VISION_FALLBACK_MODEL` | Model thử lại **một lần** (không có `VISION_EXTRA_BODY`) khi model chính lỗi HTTP, ví dụ hết hạn mức 429. Sau lỗi, model chính bị bỏ qua 15 giây. Lần gọi dự phòng cũng tính vào `DAILY_GLOBAL_LIMIT`. Không dự phòng khi timeout |
+| `VISION_FALLBACK_MODEL` | Danh sách model (phân cách bằng dấu phẩy) thử **lần lượt**, không có `VISION_EXTRA_BODY`, khi model chính lỗi HTTP, ví dụ hết hạn mức 429. Hạn mức nhà cung cấp tính riêng từng model nên chuỗi nhiều model khác nhau giúp bài vẫn tạo được. Sau lỗi, model chính bị bỏ qua theo thời gian nhà cung cấp báo ("reset after 2m 8s" hoặc `Retry-After`), tối thiểu 15 giây, tối đa 5 phút. Mỗi lần gọi dự phòng tính vào `DAILY_GLOBAL_LIMIT`. Không dự phòng khi timeout |
+| `TEST_PAGE` | `true` để phục vụ trang test trên trình duyệt ở `/test` (mặc định tắt). Xem mục "Trang test trên trình duyệt" |
 | `TEXT_MODEL` | Model cho "tạo lại đoạn văn" (chỉ chữ). Mặc định bằng `VISION_MODEL` |
 | `LESSONS_PER_DAY` | Số bài tối đa mỗi bản cài mỗi ngày (mặc định 3) |
 | `PARAGRAPHS_PER_DAY` | Số lần tạo lại đoạn văn mỗi ngày (mặc định 10) |
 | `QUOTA_TIMEZONE` | Múi giờ chia ngày (mặc định `Asia/Ho_Chi_Minh`) |
 | `DAILY_GLOBAL_LIMIT` | **Trần cứng** số lần gọi model mỗi ngày cho toàn hệ thống, tính cả lần sửa và lần lỗi |
 | `REQUEST_TIMEOUT_MS` | Tổng thời gian cho một yêu cầu (mặc định 60000, phải nhỏ hơn thời gian chờ 75 giây của app; một lượt gọi model vision mất 8 đến 15 giây và có thể cần thêm lượt sửa) |
-| `MAX_IMAGE_BYTES`, `MAX_OBJECTS` | Giới hạn ảnh (mặc định 4 MB) và số đồ vật (tối đa 5) |
+| `MAX_IMAGE_BYTES`, `MAX_OBJECTS` | Giới hạn ảnh (mặc định 4 MB) và số đồ vật tối đa (mặc định 8; prompt xin 5 đến 8 đồ vật, ít hơn chỉ khi ảnh thật sự có ít) |
 | `LOG_VALIDATION_DETAILS` | `true` chỉ khi gỡ lỗi: ghi ra luật kiểm tra nào bị vi phạm (có id đồ vật lấy từ ảnh nên đừng bật ở production) |
 | `TRUST_PROXY` | `true` chỉ khi chạy sau reverse proxy do bạn kiểm soát (dùng `X-Forwarded-For` cho giới hạn tốc độ) |
 

@@ -29,19 +29,25 @@ const Env = z.object({
   ROUTER_API_KEY: z.string().min(1),
   VISION_MODEL: z.string().min(1),
   VISION_EXTRA_BODY: jsonObject,
-  VISION_FALLBACK_MODEL: z.string().min(1).optional(),
+  VISION_FALLBACK_MODEL: z
+    .string()
+    .optional()
+    .transform((value) =>
+      (value ?? '').split(',').map((name) => name.trim()).filter((name) => name !== ''),
+    ),
   TEXT_MODEL: z.string().min(1).optional(),
   DB_PATH: z.string().default('./data/server.sqlite'),
   LESSONS_PER_DAY: z.coerce.number().int().min(1).default(3),
   PARAGRAPHS_PER_DAY: z.coerce.number().int().min(1).default(10),
   QUOTA_TIMEZONE: z.string().default('Asia/Ho_Chi_Minh'),
   DAILY_GLOBAL_LIMIT: z.coerce.number().int().min(1).default(200),
-  MAX_OBJECTS: z.coerce.number().int().min(1).max(5).default(5),
+  MAX_OBJECTS: z.coerce.number().int().min(1).max(8).default(8),
   MAX_IMAGE_BYTES: z.coerce.number().int().min(10_000).default(4_000_000),
   REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).default(60_000),
   RESULT_TTL_HOURS: z.coerce.number().min(1).default(24),
   TRUST_PROXY: bool,
   LOG_VALIDATION_DETAILS: bool,
+  TEST_PAGE: bool,
 });
 
 export interface Config {
@@ -51,8 +57,11 @@ export interface Config {
   visionModel: string;
   /** Extra fields sent with every call to the vision model (e.g. reasoning_effort). */
   visionExtraBody?: Record<string, unknown>;
-  /** Tried once, without the extra body, when the vision model fails with an HTTP error. */
-  visionFallbackModel?: string;
+  /**
+   * Tried in order, without the extra body, when the vision model fails with an
+   * HTTP error (from VISION_FALLBACK_MODEL, comma separated).
+   */
+  visionFallbackModels: string[];
   textModel: string;
   dbPath: string;
   lessonsPerDay: number;
@@ -65,6 +74,8 @@ export interface Config {
   resultTtlMs: number;
   trustProxy: boolean;
   logValidationDetails: boolean;
+  /** Serves the browser test page at /test. Off unless asked for. */
+  testPage: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -84,7 +95,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     routerApiKey: e.ROUTER_API_KEY,
     visionModel: e.VISION_MODEL,
     visionExtraBody: e.VISION_EXTRA_BODY,
-    visionFallbackModel: e.VISION_FALLBACK_MODEL,
+    visionFallbackModels: e.VISION_FALLBACK_MODEL,
     textModel: e.TEXT_MODEL ?? e.VISION_MODEL,
     dbPath: e.DB_PATH,
     lessonsPerDay: e.LESSONS_PER_DAY,
@@ -97,5 +108,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     resultTtlMs: e.RESULT_TTL_HOURS * 3_600_000,
     trustProxy: e.TRUST_PROXY,
     logValidationDetails: e.LOG_VALIDATION_DETAILS,
+    testPage: e.TEST_PAGE,
   };
 }

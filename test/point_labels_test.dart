@@ -156,6 +156,52 @@ void main() {
       }
     });
 
+    test('eight dots in one half share both rails instead of shrinking', () {
+      final placed = placeLabels(
+        [
+          for (var i = 0; i < 8; i++)
+            object(
+              'thing$i',
+              point: NormPoint(0.06 + i * 0.12, 0.6 + (i % 3) * 0.05),
+            ),
+        ],
+        size,
+        labelWidth: fixedWidth(60), // 8 x 60 cannot fit on one 300 px rail
+      );
+      final top = placed.where((p) => p.onTop).toList();
+      final bottom = placed.where((p) => !p.onTop).toList();
+      expect(top, isNotEmpty);
+      expect(bottom, isNotEmpty);
+      for (final rail in [top, bottom]) {
+        expectTidy(rail.map((p) => p.rect).toList(), size.width);
+        for (final p in rail) {
+          expect(p.rect.width, 60, reason: 'not shrunk');
+        }
+      }
+      // No label covers its own dot.
+      for (final p in placed) {
+        expect(p.rect.contains(p.anchor), isFalse);
+      }
+    });
+
+    test('a label is not moved to a rail that would cover its dot', () {
+      // All dots hug the bottom edge, so the bottom rail cannot be used for
+      // them; they stay on top and shrink rather than sit on their dots.
+      final placed = placeLabels(
+        [
+          for (var i = 0; i < 6; i++)
+            object('low$i', point: NormPoint(0.1 + i * 0.15, 0.95)),
+        ],
+        size,
+        labelWidth: fixedWidth(60),
+      );
+      for (final p in placed) {
+        expect(p.onTop, isTrue);
+        expect(p.rect.contains(p.anchor), isFalse);
+      }
+      expectTidy(placed.map((p) => p.rect).toList(), size.width);
+    });
+
     test('an object without a point uses the centre of its box', () {
       final placed = placeLabels(
         [object('table', box: const NormBox(0.2, 0.4, 0.4, 0.2))],

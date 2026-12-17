@@ -13,6 +13,8 @@ export type BeginResult =
 
 export interface UsageMeta {
   model?: string;
+  /** Every model that answered during this request, in order (not stored). */
+  models?: string[];
   promptTokens?: number;
   completionTokens?: number;
   latencyMs?: number;
