@@ -307,6 +307,9 @@ export class LessonService {
     throw new ApiError(422, 'invalid_content', 'The generated content was not valid.');
   }
 
+  /** When the primary vision model may be tried again after an HTTP failure. */
+  private primaryDownUntil = 0;
+
   private async callModel(
     run: Run,
     request: {
@@ -316,35 +319,53 @@ export class LessonService {
       schema: object;
     },
   ): Promise<CompletionResult> {
-    const { config, store, clock, router } = this.deps;
-    if (!store.reserveGlobalCall(run.day, config.dailyGlobalLimit)) {
-      throw new ApiError(
-        503,
-        'service_busy',
-        'The service has reached its daily capacity. Please try again tomorrow.',
-      );
-    }
-    const remaining = run.deadline - clock().getTime();
-    if (remaining <= 0) {
-      throw new ApiError(504, 'timeout', 'Creating the lesson took too long.');
-    }
-    try {
-      const result = await router.complete({
-        ...request,
-        signal: AbortSignal.timeout(remaining),
-      });
-      run.meta.model = result.model ?? run.meta.model;
-      run.meta.promptTokens = (run.meta.promptTokens ?? 0) + (result.promptTokens ?? 0);
-      run.meta.completionTokens =
-        (run.meta.completionTokens ?? 0) + (result.completionTokens ?? 0);
-      return result;
-    } catch (error) {
-      if (error instanceof RouterError) {
+    const { config, store, clock, router, log } = this.deps;
+    // The vision model may have a fallback for when its provider is down or
+    // over quota (HTTP errors from the router). A fallback call is a real
+    // model call, so it is counted against the daily cap too.
+    const fallback = request.model === config.visionModel ? config.visionFallbackModel : undefined;
+    // While the primary is known to be failing (a provider quota resets within
+    // seconds), go straight to the fallback instead of failing every call first.
+    const primaryDown = fallback !== undefined && clock().getTime() < this.primaryDownUntil;
+    const models = primaryDown ? [fallback] : fallback ? [request.model, fallback] : [request.model];
+    for (let i = 0; i < models.length; i++) {
+      const model = models[i]!;
+      if (!store.reserveGlobalCall(run.day, config.dailyGlobalLimit)) {
+        throw new ApiError(
+          503,
+          'service_busy',
+          'The service has reached its daily capacity. Please try again tomorrow.',
+        );
+      }
+      const remaining = run.deadline - clock().getTime();
+      if (remaining <= 0) {
+        throw new ApiError(504, 'timeout', 'Creating the lesson took too long.');
+      }
+      try {
+        const result = await router.complete({
+          ...request,
+          model,
+          signal: AbortSignal.timeout(remaining),
+          // e.g. reasoning_effort: only the primary vision model gets these fields.
+          extra: model === config.visionModel ? config.visionExtraBody : undefined,
+        });
+        run.meta.model = result.model ?? run.meta.model;
+        run.meta.promptTokens = (run.meta.promptTokens ?? 0) + (result.promptTokens ?? 0);
+        run.meta.completionTokens =
+          (run.meta.completionTokens ?? 0) + (result.completionTokens ?? 0);
+        return result;
+      } catch (error) {
+        if (!(error instanceof RouterError)) throw error;
         // Say why the router failed (HTTP status or connection error) so the
         // operator can fix it. The router's body is never logged.
-        this.deps.log('router_error', { kind: error.kind, detail: error.message });
+        log('router_error', { kind: error.kind, detail: error.message, model });
         if (error.kind === 'timeout') {
           throw new ApiError(504, 'timeout', 'Creating the lesson took too long.');
+        }
+        if (error.kind === 'upstream' && i + 1 < models.length) {
+          this.primaryDownUntil = clock().getTime() + PRIMARY_COOLDOWN_MS;
+          log('router_fallback', { from: model, to: models[i + 1] });
+          continue;
         }
         throw new ApiError(
           502,
@@ -352,10 +373,13 @@ export class LessonService {
           'The AI service is unavailable right now. Please try again.',
         );
       }
-      throw error;
     }
+    throw new ApiError(502, 'provider_error', 'The AI service is unavailable right now.');
   }
 }
+
+/** How long the primary vision model is skipped after an HTTP error. */
+const PRIMARY_COOLDOWN_MS = 15_000;
 
 /** Length and edges of a model answer, never its content (debug logging only). */
 function describeAnswerShape(text: string): Record<string, unknown> {

@@ -19,6 +19,18 @@ class NormBox {
       top + height <= 1.0001;
 }
 
+/// A single spot on the photo that identifies an object, as fractions of the
+/// image size. Easier for a vision model to give than a box, and a small
+/// error still lands on the object.
+class NormPoint {
+  const NormPoint(this.x, this.y);
+
+  final double x;
+  final double y;
+
+  bool get isValid => x >= 0 && x <= 1 && y >= 0 && y <= 1;
+}
+
 class LessonPhrase {
   const LessonPhrase({
     required this.id,
@@ -60,6 +72,7 @@ class LessonObject {
     required this.wordIpa,
     required this.box,
     required this.phrases,
+    this.point,
     this.retained = true,
   });
 
@@ -68,8 +81,16 @@ class LessonObject {
   final String wordMeaning;
   final String wordIpa;
   final NormBox box;
+
+  /// Where the object is, when the server gave a point. Lessons saved before
+  /// points existed only have [box].
+  final NormPoint? point;
   final List<LessonPhrase> phrases;
   final bool retained;
+
+  /// The spot the label arrow points at: the point, else the centre of the box.
+  NormPoint get anchor =>
+      point ?? NormPoint(box.left + box.width / 2, box.top + box.height / 2);
 
   LessonObject copyWith({bool? retained, List<LessonPhrase>? phrases}) =>
       LessonObject(
@@ -78,6 +99,7 @@ class LessonObject {
         wordMeaning: wordMeaning,
         wordIpa: wordIpa,
         box: box,
+        point: point,
         phrases: phrases ?? this.phrases,
         retained: retained ?? this.retained,
       );
@@ -281,6 +303,9 @@ List<String> lessonProblems(Lesson lesson, {int maxObjects = 5}) {
     }
     if (!object.box.isValid) {
       problems.add('Khung của ${object.id} nằm ngoài ảnh.');
+    }
+    if (object.point != null && !object.point!.isValid) {
+      problems.add('Điểm chỉ của ${object.id} nằm ngoài ảnh.');
     }
     if (object.phrases.isEmpty || object.phrases.length > 2) {
       problems.add('Đồ vật ${object.id} phải có 1 đến 2 cụm.');

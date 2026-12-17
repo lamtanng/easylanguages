@@ -135,6 +135,100 @@ void main() {
         .customSelect('PRAGMA user_version')
         .map((r) => r.read<int>('user_version'))
         .getSingle();
-    expect(version, 2);
+    expect(version, 3);
+  });
+
+  test(
+    'a point is stored and read back; an older object uses its box centre',
+    () async {
+      final lesson = await sample('pt');
+      final withPoint = Lesson(
+        id: lesson.id,
+        requestId: lesson.requestId,
+        imagePath: lesson.imagePath,
+        createdAt: lesson.createdAt,
+        paragraph: lesson.paragraph,
+        objects: [
+          for (final o in lesson.objects)
+            LessonObject(
+              id: o.id,
+              word: o.word,
+              wordMeaning: o.wordMeaning,
+              wordIpa: o.wordIpa,
+              box: o.box,
+              point: o.id == 'desk' ? const NormPoint(0.5, 0.77) : null,
+              phrases: o.phrases,
+            ),
+        ],
+      );
+      await repository.saveLesson(withPoint);
+      final objects = (await repository.load()).lessons.single.objects;
+      expect(objects.first.point!.x, 0.5);
+      expect(objects.first.point!.y, 0.77);
+      expect(objects[1].point, isNull);
+      expect(objects[1].anchor.x, closeTo(0.28 + 0.36 / 2, 1e-9));
+      expect(objects[1].anchor.y, closeTo(0.28 + 0.3 / 2, 1e-9));
+    },
+  );
+
+  test('upgrading a version 2 database keeps its lessons', () async {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    final executor = NativeDatabase.memory(
+      setup: (raw) {
+        raw.execute('''
+          CREATE TABLE phrases (
+            id TEXT PRIMARY KEY, english TEXT NOT NULL, meaning TEXT NOT NULL,
+            ipa TEXT NOT NULL, context TEXT NOT NULL,
+            saved INTEGER NOT NULL DEFAULT 1, position INTEGER NOT NULL,
+            origin TEXT NOT NULL DEFAULT 'sample')
+        ''');
+        raw.execute('''
+          CREATE TABLE preferences (
+            id INTEGER PRIMARY KEY, slow_speech INTEGER NOT NULL DEFAULT 0,
+            preferred_id TEXT, selected_at INTEGER NOT NULL)
+        ''');
+        raw.execute('''
+          CREATE TABLE lessons (
+            id TEXT PRIMARY KEY, request_id TEXT NOT NULL UNIQUE,
+            image_path TEXT NOT NULL, created_at INTEGER NOT NULL,
+            paragraph TEXT NOT NULL)
+        ''');
+        raw.execute('''
+          CREATE TABLE lesson_objects (
+            lesson_id TEXT NOT NULL, id TEXT NOT NULL, word TEXT NOT NULL,
+            meaning TEXT NOT NULL, ipa TEXT NOT NULL, box_left REAL NOT NULL,
+            box_top REAL NOT NULL, box_width REAL NOT NULL,
+            box_height REAL NOT NULL, position INTEGER NOT NULL,
+            PRIMARY KEY (lesson_id, id))
+        ''');
+        raw.execute('''
+          CREATE TABLE lesson_phrases (
+            lesson_id TEXT NOT NULL, object_id TEXT NOT NULL, id TEXT NOT NULL,
+            english TEXT NOT NULL, meaning TEXT NOT NULL, ipa TEXT NOT NULL,
+            focus INTEGER NOT NULL, selected INTEGER NOT NULL,
+            position INTEGER NOT NULL, PRIMARY KEY (lesson_id, id))
+        ''');
+        raw.execute("INSERT INTO preferences VALUES (1, 0, NULL, 5)");
+        raw.execute(
+          "INSERT INTO lessons VALUES ('l1', 'r1', 'p.jpg', 9, '[]')",
+        );
+        raw.execute(
+          "INSERT INTO lesson_objects VALUES "
+          "('l1', 'desk', 'desk', 'bàn', '/d/', 0.1, 0.2, 0.4, 0.2, 0)",
+        );
+        raw.execute('PRAGMA user_version = 2');
+      },
+    );
+    final old = StudyDatabase(executor);
+    addTearDown(old.close);
+    final upgraded = StudyRepository(old);
+    final lessons = (await upgraded.load()).lessons;
+    expect(lessons.single.id, 'l1');
+    final object = lessons.single.objects.single;
+    expect(object.point, isNull);
+    expect(object.anchor.x, closeTo(0.3, 1e-9));
+    expect(object.anchor.y, closeTo(0.3, 1e-9));
+    await upgraded.saveLesson(await sample('after-v2'));
+    expect((await upgraded.load()).lessons, hasLength(2));
   });
 }

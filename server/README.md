@@ -24,6 +24,8 @@ npm test                       # 50 test, không cần mạng
 |---|---|
 | `ROUTER_BASE_URL`, `ROUTER_API_KEY` | Endpoint (có `/v1`) và key của 9Router. **Secret**, không commit |
 | `VISION_MODEL` | Tên model/combo cho bước đọc ảnh. **Chỉ gồm model vision**, nếu không router có thể xoay sang model không đọc được ảnh |
+| `VISION_EXTRA_BODY` | Một đối tượng JSON gộp thêm vào yêu cầu gọi model nhìn ảnh, ví dụ `{"reasoning_effort":"low"}`. Với Gemini, mức suy nghĩ thấp nhanh hơn nhiều mà vẫn chỉ điểm đúng trong lần thử |
+| `VISION_FALLBACK_MODEL` | Model thử lại **một lần** (không có `VISION_EXTRA_BODY`) khi model chính lỗi HTTP, ví dụ hết hạn mức 429. Sau lỗi, model chính bị bỏ qua 15 giây. Lần gọi dự phòng cũng tính vào `DAILY_GLOBAL_LIMIT`. Không dự phòng khi timeout |
 | `TEXT_MODEL` | Model cho "tạo lại đoạn văn" (chỉ chữ). Mặc định bằng `VISION_MODEL` |
 | `LESSONS_PER_DAY` | Số bài tối đa mỗi bản cài mỗi ngày (mặc định 3) |
 | `PARAGRAPHS_PER_DAY` | Số lần tạo lại đoạn văn mỗi ngày (mặc định 10) |
@@ -56,6 +58,8 @@ Hình dạng `lesson` khớp mô hình `Lesson` của app (`lib/domain/lesson.da
 
 - **Idempotency:** gọi lại cùng `requestId` trả đúng kết quả cũ (giữ 24 giờ), không gọi model và không tốn lượt. Gửi trùng khi yêu cầu đầu còn chạy trả `409 in_progress`.
 - **Hạn mức:** chỉ bài tạo thành công mới tính. Yêu cầu đang chạy giữ chỗ nên bấm song song không vượt được giới hạn.
+- **Điểm chỉ:** prompt yêu cầu số nguyên 0 đến 1000 (thang gốc của Gemini), server chia 1000. Câu trả lời rõ ràng là phân số (cả hai giá trị ≤ 1 và không nguyên) vẫn được nhận. Model hay trả sai thang khi không được nói rõ (đã gặp phân số, 0–100 và 0–1000), nên thang luôn được nêu trong prompt.
+- **Cụm trọng tâm:** mỗi đồ vật có đúng một. Model quên đánh dấu hoặc đánh dấu nhiều thì server chọn cụm xuất hiện nguyên văn trong đoạn văn, nếu không có thì cụm đầu.
 - **Kiểm tra kết quả:** cùng luật với `validateLesson` của app. Sai thì **sửa tối đa một lần** (chỉ gửi chữ, không gửi lại ảnh), vẫn sai thì `invalid_content`. Ngoại lệ: nếu phần ảnh đã đúng và **chỉ** đoạn văn thiếu cụm trọng tâm, server gọi thêm một lần chỉ-chữ để viết lại đoạn văn rồi ghép vào bài (tối đa 2 lần gọi nữa, vẫn tính vào trần `DAILY_GLOBAL_LIMIT`). Kết quả hợp lệ về hình dạng **không chứng minh** tiếng Anh, nghĩa Việt hay IPA đúng.
 - **Ảnh:** bị xóa EXIF/GPS, comment, text chunk trước khi gửi cho bất kỳ model nào. Server **không lưu ảnh**; chỉ lưu JSON kết quả 24 giờ để phát lại. Ảnh vẫn đi qua 9Router tới nhà cung cấp model đang được chọn, nên chính sách riêng tư trong app phải khớp với các nhà cung cấp đó.
 - **Log:** mỗi sự kiện một dòng JSON (mã bản cài đã băm, model, token, độ trễ). Không ghi ảnh, nội dung bài hay token.
@@ -79,6 +83,8 @@ Hình dạng `lesson` khớp mô hình `Lesson` của app (`lib/domain/lesson.da
 ```sh
 SERVER_URL=https://<host> npm run eval -- ./photos ./report.md
 ```
+
+So sánh model trên cùng ảnh và cùng prompt: `npm run compare -- ./photos <model> [<model> ...]` (thêm `EXTRA_BODY='{"reasoning_effort":"low"}'` để thử tham số). Mỗi model một lần thử, không sửa lại, chấm điểm chỉ theo `labels.json`.
 
 Script gửi từng ảnh trong thư mục và ghi báo cáo có ô tick cho người chấm: nhãn đúng, điểm nằm trên đồ vật, cụm tự nhiên, IPA đúng, đoạn văn ổn. Nó không tự chấm đúng/sai, trừ điểm: nếu có `photos/labels.json` (tạo bằng `eval/label.html`, mở bằng trình duyệt, kéo khung quanh đồ vật, chạy trên máy bạn) thì nó kiểm tra điểm của model có nằm trong khung bạn vẽ cho cùng tên đồ vật không và in `points on target X/Y`. Cần đo riêng cho từng model nằm trong nhóm xoay của 9Router.
 

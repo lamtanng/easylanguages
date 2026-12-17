@@ -23,7 +23,7 @@ class StudyDatabase extends GeneratedDatabase {
   );
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -101,6 +101,15 @@ class StudyDatabase extends GeneratedDatabase {
         for (final statement in lessonTableStatements) {
           await customStatement(statement);
         }
+      } else if (from < 3) {
+        // Lessons saved before points existed keep their box; the label then
+        // points at the box centre.
+        await customStatement(
+          'ALTER TABLE lesson_objects ADD COLUMN point_x REAL',
+        );
+        await customStatement(
+          'ALTER TABLE lesson_objects ADD COLUMN point_y REAL',
+        );
       }
     },
   );

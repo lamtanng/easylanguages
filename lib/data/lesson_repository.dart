@@ -24,6 +24,8 @@ const lessonTableStatements = <String>[
     box_top REAL NOT NULL,
     box_width REAL NOT NULL,
     box_height REAL NOT NULL,
+    point_x REAL,
+    point_y REAL,
     position INTEGER NOT NULL,
     PRIMARY KEY (lesson_id, id)
   )
@@ -43,6 +45,12 @@ const lessonTableStatements = <String>[
   )
   ''',
 ];
+
+NormPoint? _readPoint(QueryRow row) {
+  final x = row.readNullable<double>('point_x');
+  final y = row.readNullable<double>('point_y');
+  return x == null || y == null ? null : NormPoint(x, y);
+}
 
 /// Lesson persistence. Every write is one transaction, so a failure never
 /// leaves a half-saved lesson or reports success.
@@ -87,6 +95,7 @@ extension LessonStorage on StudyRepository {
                     o.read<double>('box_width'),
                     o.read<double>('box_height'),
                   ),
+                  point: _readPoint(o),
                   phrases: [
                     for (final p in phraseRows.where(
                       (p) =>
@@ -143,8 +152,8 @@ extension LessonStorage on StudyRepository {
       for (final object in lesson.retainedObjects) {
         await database.customStatement(
           'INSERT INTO lesson_objects (lesson_id, id, word, meaning, ipa, '
-          'box_left, box_top, box_width, box_height, position) '
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'box_left, box_top, box_width, box_height, point_x, point_y, position) '
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [
             lesson.id,
             object.id,
@@ -155,6 +164,8 @@ extension LessonStorage on StudyRepository {
             object.box.top,
             object.box.width,
             object.box.height,
+            object.point?.x,
+            object.point?.y,
             objectPosition++,
           ],
         );

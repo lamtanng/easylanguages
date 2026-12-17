@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "eval": "tsx eval/run.ts",
-    "fake-router": "tsx eval/fake-router.ts"
+    "fake-router": "tsx eval/fake-router.ts",
+    "compare": "tsx eval/compare-models.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.12",

@@ -169,6 +169,23 @@ describe('POST /v1/lessons', () => {
     expect(res.status).toBe(200);
   });
 
+  it('sends the extra body fields to the vision model only', async () => {
+    const h = makeHarness([sampleModelLesson], {
+      visionExtraBody: { reasoning_effort: 'low' },
+    });
+    const token = await h.install();
+    expect((await h.postLesson(token, 'request-0001')).status).toBe(200);
+    expect(h.router.calls[0]!.extra).toEqual({ reasoning_effort: 'low' });
+
+    await h.postParagraph(token, {
+      requestId: 'request-0002',
+      objects: [{ word: 'desk', focusPhrase: 'at my desk' }],
+    });
+    // The paragraph step uses the text model, which gets no extra fields.
+    expect(h.router.calls[1]!.model).toBe('text-combo');
+    expect(h.router.calls[1]!.extra).toBeUndefined();
+  });
+
   it('repairs text that is not JSON', async () => {
     const h = makeHarness(['Sorry, I cannot do that.', sampleModelLesson]);
     const token = await h.install();
@@ -306,6 +323,88 @@ describe('POST /v1/lessons', () => {
     // Once the cap is hit no new request reaches the model at all.
     expect((await h.postLesson(token, 'request-0002')).status).toBe(503);
     expect(h.router.calls).toHaveLength(1);
+  });
+
+  describe('vision fallback model', () => {
+    const settings = {
+      visionExtraBody: { reasoning_effort: 'low' },
+      visionFallbackModel: 'fallback-combo',
+    };
+
+    it('retries once with the fallback when the provider answers an HTTP error', async () => {
+      const h = makeHarness([new RouterError('upstream', 'Router answered HTTP 503.'), sampleModelLesson], settings);
+      const token = await h.install();
+      const res = await h.postLesson(token, 'request-0001');
+      expect(res.status).toBe(200);
+      expect(h.router.calls.map((c) => c.model)).toEqual(['vision-combo', 'fallback-combo']);
+      // The extra body belongs to the primary model only.
+      expect(h.router.calls[0]!.extra).toEqual({ reasoning_effort: 'low' });
+      expect(h.router.calls[1]!.extra).toBeUndefined();
+      expect((await json(res)).quota.used).toBe(1);
+    });
+
+    it('skips the failing primary for 15 s, then tries it again', async () => {
+      const down = new RouterError('upstream', 'Router answered HTTP 503.');
+      const h = makeHarness([down, sampleModelLesson, sampleModelLesson, sampleModelLesson], settings);
+      const token = await h.install();
+      expect((await h.postLesson(token, 'request-0001')).status).toBe(200);
+      expect(h.router.calls.map((c) => c.model)).toEqual(['vision-combo', 'fallback-combo']);
+
+      // Five seconds later the primary is still skipped: one call, straight to the fallback.
+      h.setNow(new Date('2026-12-15T10:00:05+07:00'));
+      expect((await h.postLesson(token, 'request-0002')).status).toBe(200);
+      expect(h.router.calls.map((c) => c.model)).toEqual([
+        'vision-combo',
+        'fallback-combo',
+        'fallback-combo',
+      ]);
+
+      // After the cool-down the primary is tried first again.
+      h.setNow(new Date('2026-12-15T10:00:20+07:00'));
+      expect((await h.postLesson(token, 'request-0003')).status).toBe(200);
+      expect(h.router.calls[3]!.model).toBe('vision-combo');
+    });
+
+    it('does not fall back on a timeout, which would only take longer', async () => {
+      const h = makeHarness([new RouterError('timeout', 'slow')], settings);
+      const token = await h.install();
+      const res = await h.postLesson(token, 'request-0001');
+      expect(res.status).toBe(504);
+      expect(h.router.calls).toHaveLength(1);
+    });
+
+    it('fails with provider_error when the fallback fails too, and charges nothing', async () => {
+      const h = makeHarness([new RouterError('upstream', 'HTTP 503')], settings);
+      const token = await h.install();
+      const res = await h.postLesson(token, 'request-0001');
+      expect(res.status).toBe(502);
+      expect(h.router.calls).toHaveLength(2);
+      expect(h.service.quota(h.store.authenticate(token)!).used).toBe(0);
+    });
+
+    it('counts the fallback call against the daily cap', async () => {
+      const h = makeHarness(
+        [new RouterError('upstream', 'HTTP 503'), sampleModelLesson],
+        { ...settings, dailyGlobalLimit: 1 },
+      );
+      const token = await h.install();
+      const res = await h.postLesson(token, 'request-0001');
+      expect(res.status).toBe(503);
+      expect((await json(res)).error.code).toBe('service_busy');
+      expect(h.router.calls).toHaveLength(1);
+    });
+
+    it('is not used for the paragraph step, which has its own text model', async () => {
+      const h = makeHarness([new RouterError('upstream', 'HTTP 503')], settings);
+      const token = await h.install();
+      const res = await h.postParagraph(token, {
+        requestId: 'request-0009',
+        objects: [{ word: 'desk', focusPhrase: 'at my desk' }],
+      });
+      expect(res.status).toBe(502);
+      expect(h.router.calls).toHaveLength(1);
+      expect(h.router.calls[0]!.model).toBe('text-combo');
+    });
   });
 
   it('rejects bad uploads before any model call', async () => {

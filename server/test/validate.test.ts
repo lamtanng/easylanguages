@@ -7,6 +7,7 @@ import {
   paragraphProblems,
   pointToBox,
   slugify,
+  toFractionPoint,
 } from '../src/validate.js';
 import { sampleModelLesson } from './helpers.js';
 
@@ -38,19 +39,30 @@ describe('normalize and lessonProblems', () => {
 
   it('forgives a tiny point overflow but not a clearly wrong point', () => {
     const model = clone();
-    model.objects[0]!.point = { x: 1.02, y: -0.03 };
+    model.objects[0]!.point = { x: 1020, y: -30 };
     const fixed = normalize(model, 5).objects[0]!.point;
     expect(fixed).toEqual({ x: 1, y: 0 });
     expect(lessonProblems(normalize(model, 5), 5)).toEqual([]);
 
-    model.objects[0]!.point = { x: 1.4, y: 0.5 };
+    model.objects[0]!.point = { x: 1400, y: 500 };
     const problems = lessonProblems(normalize(model, 5), 5);
     expect(problems.join('\n')).toContain('point of "desk"');
   });
 
+  it('reads a 0..1000 answer as fractions and leaves fractions alone', () => {
+    expect(toFractionPoint({ x: 344, y: 403 })).toEqual({ x: 0.344, y: 0.403 });
+    expect(toFractionPoint({ x: 0.5, y: 0.75 })).toEqual({ x: 0.5, y: 0.75 });
+    expect(toFractionPoint({ x: 1000, y: 0 })).toEqual({ x: 1, y: 0 });
+    expect(toFractionPoint({ x: 5, y: 700 })).toEqual({ x: 0.005, y: 0.7 });
+    const model = clone();
+    model.objects[0]!.point = { x: 478, y: 848 };
+    expect(normalize(model, 5).objects[0]!.point).toEqual({ x: 0.478, y: 0.848 });
+    expect(lessonProblems(normalize(model, 5), 5)).toEqual([]);
+  });
+
   it('flags two objects pointing at the same spot', () => {
     const model = clone();
-    model.objects[1]!.point = { x: model.objects[0]!.point.x + 0.02, y: model.objects[0]!.point.y };
+    model.objects[1]!.point = { x: model.objects[0]!.point.x + 20, y: model.objects[0]!.point.y };
     const problems = lessonProblems(normalize(model, 5), 5);
     expect(problems.join('\n')).toContain('"desk" and "laptop" point at the same spot');
   });
@@ -84,12 +96,33 @@ describe('normalize and lessonProblems', () => {
   it('reports bad phrase counts, missing focus and empty fields', () => {
     const model = clone();
     model.objects[0]!.phrases = [];
-    model.objects[1]!.phrases[0]!.focus = false;
     model.objects[2]!.wordIpa = '  ';
-    const text = lessonProblems(normalize(model, 5), 5).join('\n');
+    const lesson = normalize(model, 5);
+    // normalize repairs a missing focus flag, so remove it after the fact.
+    lesson.objects[1]!.phrases = lesson.objects[1]!.phrases.map((p) => ({ ...p, focus: false }));
+    const text = lessonProblems(lesson, 5).join('\n');
     expect(text).toContain('1 or 2 phrases');
     expect(text).toContain('needs one focus phrase');
     expect(text).toContain('needs word, wordMeaning and wordIpa');
+  });
+
+  it('picks exactly one focus phrase when the model flags none or several', () => {
+    const none = clone();
+    none.objects[0]!.phrases.forEach((p) => (p.focus = false));
+    // The paragraph says "use my laptop"; only the laptop object's phrases appear in it.
+    none.objects[1]!.phrases.forEach((p) => (p.focus = false));
+    none.objects[1]!.phrases[1]!.english = 'use my laptop';
+    none.objects[1]!.phrases[0]!.english = 'open my laptop';
+    const fixedNone = normalize(none, 5);
+    for (const o of fixedNone.objects) expect(o.phrases.filter((p) => p.focus)).toHaveLength(1);
+    expect(fixedNone.objects[1]!.phrases.find((p) => p.focus)!.english).toBe('use my laptop');
+    expect(fixedNone.objects[0]!.phrases[0]!.focus).toBe(true);
+
+    const many = clone();
+    many.objects[2]!.phrases.forEach((p) => (p.focus = true));
+    const fixedMany = normalize(many, 5);
+    expect(fixedMany.objects[2]!.phrases.filter((p) => p.focus)).toHaveLength(1);
+    expect(fixedMany.objects[2]!.phrases.find((p) => p.focus)!.english).toBe('a cup of tea');
   });
 
   it('is case-insensitive when looking for focus phrases', () => {

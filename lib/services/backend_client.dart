@@ -303,6 +303,11 @@ Lesson lessonFromServerJson(
   final objects = (json['objects'] as List).map((raw) {
     final o = (raw as Map).cast<String, Object?>();
     final box = (o['box'] as Map).cast<String, Object?>();
+    // Older servers send only a box; then the label points at its centre.
+    final rawPoint = o['point'];
+    final point = rawPoint is Map
+        ? NormPoint(number(rawPoint['x']), number(rawPoint['y']))
+        : null;
     return LessonObject(
       id: o['id'] as String,
       word: o['word'] as String,
@@ -314,6 +319,7 @@ Lesson lessonFromServerJson(
         number(box['width']),
         number(box['height']),
       ),
+      point: point,
       phrases: (o['phrases'] as List).map((rawPhrase) {
         final p = (rawPhrase as Map).cast<String, Object?>();
         final focus = p['focus'] as bool;

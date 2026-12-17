@@ -13,6 +13,8 @@ export interface CompletionRequest {
   schemaName: string;
   schema: object;
   signal: AbortSignal;
+  /** Extra fields for the request body, e.g. { reasoning_effort: "low" }. */
+  extra?: Record<string, unknown>;
 }
 
 export interface CompletionResult {
@@ -75,6 +77,7 @@ export class HttpRouterClient implements RouterClient {
       temperature: 0.2,
       // Some routers stream by default; the answer is parsed as one JSON body.
       stream: false,
+      ...request.extra,
     };
     if (structured) {
       body.response_format = {

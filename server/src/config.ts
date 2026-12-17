@@ -5,11 +5,31 @@ const bool = z
   .default('false')
   .transform((v) => v === 'true');
 
+/** A JSON object of extra request fields, e.g. {"reasoning_effort":"low"}. */
+const jsonObject = z
+  .string()
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined || value.trim() === '') return undefined;
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // falls through to the issue below
+    }
+    ctx.addIssue({ code: 'custom', message: 'must be a JSON object' });
+    return z.NEVER;
+  });
+
 const Env = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(8080),
   ROUTER_BASE_URL: z.string().url(),
   ROUTER_API_KEY: z.string().min(1),
   VISION_MODEL: z.string().min(1),
+  VISION_EXTRA_BODY: jsonObject,
+  VISION_FALLBACK_MODEL: z.string().min(1).optional(),
   TEXT_MODEL: z.string().min(1).optional(),
   DB_PATH: z.string().default('./data/server.sqlite'),
   LESSONS_PER_DAY: z.coerce.number().int().min(1).default(3),
@@ -29,6 +49,10 @@ export interface Config {
   routerBaseUrl: string;
   routerApiKey: string;
   visionModel: string;
+  /** Extra fields sent with every call to the vision model (e.g. reasoning_effort). */
+  visionExtraBody?: Record<string, unknown>;
+  /** Tried once, without the extra body, when the vision model fails with an HTTP error. */
+  visionFallbackModel?: string;
   textModel: string;
   dbPath: string;
   lessonsPerDay: number;
@@ -59,6 +83,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     routerBaseUrl: e.ROUTER_BASE_URL.replace(/\/+$/, ''),
     routerApiKey: e.ROUTER_API_KEY,
     visionModel: e.VISION_MODEL,
+    visionExtraBody: e.VISION_EXTRA_BODY,
+    visionFallbackModel: e.VISION_FALLBACK_MODEL,
     textModel: e.TEXT_MODEL ?? e.VISION_MODEL,
     dbPath: e.DB_PATH,
     lessonsPerDay: e.LESSONS_PER_DAY,

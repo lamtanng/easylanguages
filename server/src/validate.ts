@@ -27,6 +27,20 @@ function uniqueId(base: string, fallback: string, used: Set<string>): string {
   return id;
 }
 
+/**
+ * The prompt asks for integers 0..1000 (the native scale of Gemini, which
+ * ignores a request for fractions when it thinks little). Left to their own
+ * habits models also answer in fractions or percent, so the scale is always
+ * stated in the prompt. An answer that is clearly fractions (both values at
+ * most 1 and not whole numbers) is still accepted as fractions.
+ */
+export function toFractionPoint(point: { x: number; y: number }): { x: number; y: number } {
+  const fractions =
+    point.x <= 1 && point.y <= 1 && !(Number.isInteger(point.x) && Number.isInteger(point.y));
+  const per = fractions ? 1 : 1000;
+  return { x: point.x / per, y: point.y / per };
+}
+
 /** Only forgive tiny overflows; a point clearly outside the photo is reported. */
 function clampPoint(point: LessonObject['point']): LessonObject['point'] {
   const slack = 0.05;
@@ -54,9 +68,11 @@ const clean = (s: string): string => s.trim().replace(/\s+/g, ' ');
 export function normalize(model: ModelLesson, maxObjects: number): LessonContent {
   const objectIds = new Set<string>();
   const phraseIds = new Set<string>();
+  const sentences = normalizeSentences(model.paragraph);
+  const text = paragraphText(sentences);
   const objects = model.objects.slice(0, maxObjects).map((o, i): LessonObject => {
     const word = clean(o.word);
-    const point = clampPoint(o.point);
+    const point = clampPoint(toFractionPoint(o.point));
     return {
       id: uniqueId(slugify(word), `object-${i + 1}`, objectIds),
       word,
@@ -64,19 +80,40 @@ export function normalize(model: ModelLesson, maxObjects: number): LessonContent
       wordIpa: clean(o.wordIpa),
       point,
       box: pointToBox(point),
-      phrases: o.phrases.map((p, j) => {
-        const english = clean(p.english);
-        return {
-          id: uniqueId(slugify(english), `phrase-${i + 1}-${j + 1}`, phraseIds),
-          english,
-          meaning: clean(p.meaning),
-          ipa: clean(p.ipa),
-          focus: p.focus,
-        };
-      }),
+      phrases: withOneFocus(
+        o.phrases.map((p, j) => {
+          const english = clean(p.english);
+          return {
+            id: uniqueId(slugify(english), `phrase-${i + 1}-${j + 1}`, phraseIds),
+            english,
+            meaning: clean(p.meaning),
+            ipa: clean(p.ipa),
+            focus: p.focus,
+          };
+        }),
+        text,
+      ),
     };
   });
-  return { objects, paragraph: { sentences: normalizeSentences(model.paragraph) } };
+  return { objects, paragraph: { sentences } };
+}
+
+/**
+ * Exactly one focus phrase per object. Models sometimes flag none or several.
+ * Pick the flagged phrase that really appears in the paragraph, else the first
+ * flagged one; with none flagged, the first phrase that appears in the
+ * paragraph, else the first phrase. No wording is invented.
+ */
+function withOneFocus<T extends { english: string; focus: boolean }>(
+  phrases: T[],
+  paragraph: string,
+): T[] {
+  if (phrases.length === 0) return phrases;
+  const inText = (p: T) => paragraph.includes(p.english.toLowerCase());
+  const flagged = phrases.filter((p) => p.focus);
+  const pool = flagged.length > 0 ? flagged : phrases;
+  const chosen = pool.find(inText) ?? pool[0]!;
+  return phrases.map((p) => ({ ...p, focus: p === chosen }));
 }
 
 /**

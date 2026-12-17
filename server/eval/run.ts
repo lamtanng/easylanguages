@@ -37,10 +37,10 @@ let scored = 0;
 let onTarget = 0;
 
 function score(file: string, o: { word: string; point: { x: number; y: number } }): string {
-  const label = (labels[file] ?? []).find((l) => l.word.toLowerCase() === o.word.toLowerCase());
-  if (!label) return '';
-  const [l, t, w, h] = label.box;
-  const hit = o.point.x >= l && o.point.x <= l + w && o.point.y >= t && o.point.y <= t + h;
+  // An object can be labelled several times (e.g. three stools): any box counts.
+  const boxes = (labels[file] ?? []).filter((l) => l.word.toLowerCase() === o.word.toLowerCase());
+  if (boxes.length === 0) return '';
+  const hit = boxes.some(({ box: [l, t, w, h] }) => o.point.x >= l && o.point.x <= l + w && o.point.y >= t && o.point.y <= t + h);
   scored++;
   if (hit) onTarget++;
   return hit ? ' ✅ on target' : ' ❌ off target';
