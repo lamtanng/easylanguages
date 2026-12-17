@@ -68,7 +68,7 @@ Hình dạng `lesson` khớp mô hình `Lesson` của app (`lib/domain/lesson.da
 - **Điểm chỉ:** prompt yêu cầu số nguyên 0 đến 1000 (thang gốc của Gemini), server chia 1000. Câu trả lời rõ ràng là phân số (cả hai giá trị ≤ 1 và không nguyên) vẫn được nhận. Model hay trả sai thang khi không được nói rõ (đã gặp phân số, 0–100 và 0–1000), nên thang luôn được nêu trong prompt.
 - **Cụm trọng tâm:** mỗi đồ vật có đúng một. Model quên đánh dấu hoặc đánh dấu nhiều thì server chọn cụm xuất hiện nguyên văn trong đoạn văn, nếu không có thì cụm đầu.
 - **Kiểm tra kết quả:** cùng luật với `validateLesson` của app. Sai thì **sửa tối đa một lần** (chỉ gửi chữ, không gửi lại ảnh), vẫn sai thì `invalid_content`. Ngoại lệ: nếu phần ảnh đã đúng và **chỉ** đoạn văn thiếu cụm trọng tâm, server gọi thêm một lần chỉ-chữ để viết lại đoạn văn rồi ghép vào bài (tối đa 2 lần gọi nữa, vẫn tính vào trần `DAILY_GLOBAL_LIMIT`). Kết quả hợp lệ về hình dạng **không chứng minh** tiếng Anh, nghĩa Việt hay IPA đúng.
-- **Ảnh:** bị xóa EXIF/GPS, comment, text chunk trước khi gửi cho bất kỳ model nào. Server **không lưu ảnh**; chỉ lưu JSON kết quả 24 giờ để phát lại. Ảnh vẫn đi qua 9Router tới nhà cung cấp model đang được chọn, nên chính sách riêng tư trong app phải khớp với các nhà cung cấp đó.
+- **Ảnh:** server (thư viện `sharp`) **xoay ảnh đứng theo cờ EXIF** rồi mới xóa mọi metadata (EXIF/GPS, comment, text chunk), thu nhỏ còn tối đa 1600 px và luôn gửi JPEG cho model. Bước xoay là bắt buộc: ảnh chụp dọc bằng iPhone được lưu thành pixel nằm ngang kèm cờ xoay, app hiển thị ảnh đã xoay đứng, nên nếu model thấy ảnh nằm nghiêng thì mọi điểm nó trả về lệch 90 độ so với ảnh người dùng thấy. Server **không lưu ảnh**; chỉ lưu JSON kết quả 24 giờ để phát lại. Ảnh vẫn đi qua 9Router tới nhà cung cấp model đang được chọn, nên chính sách riêng tư trong app phải khớp với các nhà cung cấp đó.
 - **Log:** mỗi sự kiện một dòng JSON (mã bản cài đã băm, model, token, độ trễ). Không ghi ảnh, nội dung bài hay token.
 - **Định danh:** token theo bản cài. Xóa app rồi cài lại sẽ có token mới và hạn mức mới, nên đây **không** phải bảo vệ chống lạm dụng đầy đủ. Trần `DAILY_GLOBAL_LIMIT` và giới hạn theo IP giảm thiểu rủi ro chi phí.
 - **Mức độ/giọng:** prompt cố định ở trình độ A1–A2 và IPA General American.
@@ -97,4 +97,4 @@ Script gửi từng ảnh trong thư mục và ghi báo cáo có ô tick cho ng�
 
 ## Cấu trúc
 
-`src/app.ts` routes · `service.ts` quota/idempotency/sửa lỗi · `router-client.ts` gọi 9Router · `validate.ts` luật kiểm tra · `prompts.ts` · `store.ts` SQLite (`node:sqlite`) · `image.ts` xóa metadata · `eval/` script chạy thử và đánh giá.
+`src/app.ts` routes · `service.ts` quota/idempotency/sửa lỗi · `router-client.ts` gọi 9Router · `validate.ts` luật kiểm tra · `prompts.ts` · `store.ts` SQLite (`node:sqlite`) · `image.ts` xoay đứng, xóa metadata, thu nhỏ · `eval/` script chạy thử và đánh giá.

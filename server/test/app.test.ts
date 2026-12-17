@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 
 import { RouterError, type CompletionRequest } from '../src/router-client.js';
@@ -64,6 +65,26 @@ describe('installs and auth', () => {
 });
 
 describe('POST /v1/lessons', () => {
+  it('shows the model an upright picture, whatever orientation flag the phone left', async () => {
+    // A portrait iPhone shot: landscape pixels with EXIF orientation 6.
+    const stored = await sharp({
+      create: { width: 60, height: 40, channels: 3, background: { r: 0, g: 0, b: 255 } },
+    })
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
+    const h = makeHarness([sampleModelLesson]);
+    const token = await h.install();
+    expect((await h.postLesson(token, 'request-0001', stored)).status).toBe(200);
+    const parts = h.router.calls[0]!.messages.flatMap((m) => (typeof m.content === 'string' ? [] : m.content));
+    const image = parts.find((p) => p.type === 'image_url') as { image_url: { url: string } };
+    const sent = Buffer.from(image.image_url.url.split(',')[1]!, 'base64');
+    const meta = await sharp(sent).metadata();
+    // The app shows it 40 wide and 60 high; the points the model gives are in that frame.
+    expect([meta.width, meta.height]).toEqual([40, 60]);
+    expect(meta.orientation).toBeUndefined();
+  });
+
   it('creates a lesson, strips photo metadata and uses one quota slot', async () => {
     const h = makeHarness([sampleModelLesson]);
     const token = await h.install();

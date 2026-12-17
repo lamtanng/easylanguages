@@ -12,6 +12,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { modelLessonJsonSchema, ModelLessonSchema } from '../src/schema.js';
 import { lessonSystemPrompt, lessonUserMessage } from '../src/prompts.js';
+import { prepareImage } from '../src/image.js';
 import { HttpRouterClient } from '../src/router-client.js';
 import { extractJson } from '../src/router-client.js';
 import { coerceLesson, lessonProblems, normalize, phraseIssues, type PhraseIssue } from '../src/validate.js';
@@ -58,8 +59,14 @@ const router = new HttpRouterClient(base, key);
 
 for (const model of models) {
   for (const file of files) {
-    const mime = extname(file).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg';
-    const dataUrl = `data:${mime};base64,${readFileSync(join(folder, file)).toString('base64')}`;
+    // The same preparation as the server (upright by EXIF, no metadata), so the
+    // models see exactly what they see in production.
+    const prepared = await prepareImage(readFileSync(join(folder, file)));
+    if (!prepared) {
+      console.log(`${model.padEnd(36)} ${file.padEnd(14)} skipped: not a readable JPEG or PNG`);
+      continue;
+    }
+    const dataUrl = `data:${prepared.mime};base64,${prepared.data.toString('base64')}`;
     const started = Date.now();
     const row: Row = { model, file, status: '', ms: 0, hits: 0, scored: 0, objects: '', count: 0, issues: { filler: 0, formulaic: 0, 'bare-place': 0, 'off-topic': 0, length: 0 }, detail: '', problems: [] };
     try {

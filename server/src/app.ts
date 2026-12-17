@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 
 import type { Config } from './config.js';
 import { ApiError } from './errors.js';
-import { stripMetadata } from './image.js';
+import { prepareImage } from './image.js';
 import { RateLimiter } from './ratelimit.js';
 import { ParagraphRequestSchema } from './schema.js';
 import { TEST_PAGE_HTML } from './test-page.js';
@@ -119,7 +119,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
       if (file.size > config.maxImageBytes) {
         throw new ApiError(413, 'invalid_image', 'The photo is too large.');
       }
-      const image = stripMetadata(Buffer.from(await file.arrayBuffer()));
+      const image = await prepareImage(Buffer.from(await file.arrayBuffer()));
       if (!image) {
         throw new ApiError(400, 'invalid_image', 'Send a valid JPEG or PNG photo.');
       }

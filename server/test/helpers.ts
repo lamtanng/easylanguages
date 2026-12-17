@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { createApp } from '../src/app.js';
 import type { Config } from '../src/config.js';
 import {
@@ -105,19 +106,16 @@ export interface Harness {
   postParagraph(token: string, body: unknown): Promise<Response>;
 }
 
+/** A small real JPEG: the server decodes uploads, so a made-up one would be refused. */
+const BASE_JPEG: Buffer = await sharp({
+  create: { width: 16, height: 12, channels: 3, background: { r: 200, g: 100, b: 50 } },
+})
+  .jpeg()
+  .toBuffer();
+
+/** A real JPEG with extra segments (EXIF, comments...) placed right after the start marker. */
 export function jpeg(extraSegments: Uint8Array[] = []): Buffer {
-  const seg = (marker: number, payload: Buffer) => {
-    const length = Buffer.alloc(2);
-    length.writeUInt16BE(payload.length + 2);
-    return Buffer.concat([Buffer.from([0xff, marker]), length, payload]);
-  };
-  return Buffer.concat([
-    Buffer.from([0xff, 0xd8]),
-    seg(0xe0, Buffer.from('JFIF\0\x01\x01\0\0\x01\0\x01\0\0')),
-    ...extraSegments,
-    seg(0xdb, Buffer.alloc(65, 1)),
-    Buffer.from([0xff, 0xda, 0x00, 0x02, 1, 2, 3, 4, 0xff, 0xd9]),
-  ]);
+  return Buffer.concat([BASE_JPEG.subarray(0, 2), ...extraSegments, BASE_JPEG.subarray(2)]);
 }
 
 export function exifSegment(): Buffer {

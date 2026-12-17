@@ -1,12 +1,26 @@
+import sharp from 'sharp';
+
 export type ImageKind = 'jpeg' | 'png';
 
+/** A photo ready to send to a model: upright, metadata-free, at most MAX_EDGE px. */
 export interface CleanImage {
-  kind: ImageKind;
-  mime: string;
+  kind: 'jpeg';
+  mime: 'image/jpeg';
   data: Buffer;
+  width: number;
+  height: number;
 }
 
+/** The longest side sent to a model. The app already sends 1600, so this rarely shrinks anything. */
+export const MAX_EDGE = 1600;
+
+/** Refuse absurd dimensions before decoding (a 20000 x 20000 PNG is tiny on disk but huge in memory). */
+const MAX_INPUT_PIXELS = 50_000_000;
+
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+// No cache: photos are processed once and never reused.
+sharp.cache(false);
 
 export function detectImage(data: Buffer): ImageKind | null {
   if (data.length > 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
@@ -17,78 +31,32 @@ export function detectImage(data: Buffer): ImageKind | null {
 }
 
 /**
- * Removes metadata (EXIF with GPS, XMP, comments, text chunks) before the
- * photo is sent to any model provider. Returns null for a damaged file.
+ * Prepares an uploaded photo for a model. Returns null for anything that is
+ * not a readable JPEG or PNG.
+ *
+ *  - **Turns the picture upright using its EXIF orientation.** Phones store a
+ *    portrait shot as sideways pixels plus a rotate flag. The app shows the
+ *    rotated picture, so a model must see the same rotated picture: otherwise
+ *    the points it gives land on the wrong spots (a 90 degree turn).
+ *  - Removes all metadata (EXIF with GPS, XMP, comments, text chunks) before
+ *    the photo goes to any provider. Nothing is carried over, orientation
+ *    included, because the pixels are already upright.
+ *  - Shrinks to MAX_EDGE (never enlarges) and always answers a JPEG.
  */
-export function stripMetadata(data: Buffer): CleanImage | null {
-  const kind = detectImage(data);
-  if (kind === 'jpeg') {
-    const out = stripJpeg(data);
-    return out && { kind, mime: 'image/jpeg', data: out };
+export async function prepareImage(data: Buffer): Promise<CleanImage | null> {
+  if (detectImage(data) === null) return null;
+  try {
+    const { data: out, info } = await sharp(data, {
+      failOn: 'error',
+      limitInputPixels: MAX_INPUT_PIXELS,
+    })
+      .rotate()
+      .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: 88 })
+      .toBuffer({ resolveWithObject: true });
+    return { kind: 'jpeg', mime: 'image/jpeg', data: out, width: info.width, height: info.height };
+  } catch {
+    return null;
   }
-  if (kind === 'png') {
-    const out = stripPng(data);
-    return out && { kind, mime: 'image/png', data: out };
-  }
-  return null;
-}
-
-function stripJpeg(data: Buffer): Buffer | null {
-  const parts: Buffer[] = [data.subarray(0, 2)];
-  let pos = 2;
-  while (pos < data.length) {
-    if (data[pos] !== 0xff) return null;
-    // Fill bytes before a marker are legal.
-    while (data[pos] === 0xff) pos++;
-    const marker = data[pos];
-    if (marker === undefined) return null;
-    pos++;
-    if (marker === 0xd9) {
-      parts.push(Buffer.from([0xff, 0xd9]));
-      return Buffer.concat(parts);
-    }
-    if (marker === 0xda) {
-      // Start of scan: the rest is entropy-coded data up to the end.
-      parts.push(Buffer.from([0xff, marker]), data.subarray(pos));
-      return Buffer.concat(parts);
-    }
-    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-      parts.push(Buffer.from([0xff, marker]));
-      continue;
-    }
-    if (pos + 2 > data.length) return null;
-    const length = data.readUInt16BE(pos);
-    if (length < 2 || pos + length > data.length) return null;
-    const dropped =
-      (marker >= 0xe1 && marker <= 0xef) || // APPn except JFIF (APP0)
-      marker === 0xfe; // comment
-    if (!dropped) {
-      parts.push(Buffer.from([0xff, marker]), data.subarray(pos, pos + length));
-    }
-    pos += length;
-  }
-  return null;
-}
-
-const KEEP_PNG_CHUNKS = new Set([
-  'IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'iCCP', 'sBIT', 'pHYs',
-]);
-
-function stripPng(data: Buffer): Buffer | null {
-  const parts: Buffer[] = [PNG_SIGNATURE];
-  let pos = 8;
-  let sawEnd = false;
-  while (pos + 12 <= data.length) {
-    const length = data.readUInt32BE(pos);
-    const type = data.toString('latin1', pos + 4, pos + 8);
-    const end = pos + 12 + length;
-    if (end > data.length) return null;
-    if (KEEP_PNG_CHUNKS.has(type)) parts.push(data.subarray(pos, end));
-    pos = end;
-    if (type === 'IEND') {
-      sawEnd = true;
-      break;
-    }
-  }
-  return sawEnd ? Buffer.concat(parts) : null;
 }
