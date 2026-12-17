@@ -10,6 +10,7 @@ import '../services/image_service.dart';
 import '../services/lesson_generator.dart';
 import '../state/lesson_controller.dart';
 import '../state/study_controller.dart';
+import 'point_labels.dart';
 import 'screens.dart';
 
 /// Where a normalised box lands inside an image shown at [size].
@@ -446,61 +447,25 @@ class _LabelledPhotoState extends State<_LabelledPhoto> {
               child: Center(
                 child: AspectRatio(
                   aspectRatio: size.width / size.height,
-                  child: LayoutBuilder(
-                    builder: (context, box) => Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        _PhotoFile(
-                          path: widget.lesson.imagePath,
-                          fit: BoxFit.fill,
-                        ),
-                        for (final o in widget.lesson.retainedObjects)
-                          _label(o, Size(box.maxWidth, box.maxHeight)),
-                      ],
-                    ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _PhotoFile(
+                        path: widget.lesson.imagePath,
+                        fit: BoxFit.fill,
+                      ),
+                      PointLabels(
+                        objects: widget.lesson.retainedObjects,
+                        selectedId: widget.selectedId,
+                        onSelect: widget.onSelect,
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
     );
     return photo;
-  }
-
-  Widget _label(LessonObject object, Size area) {
-    final rect = boxRect(object.box, area);
-    final active = object.id == widget.selectedId;
-    final color = active ? const Color(0xFFB65B32) : const Color(0xFF284E40);
-    return Positioned.fromRect(
-      rect: rect,
-      child: Semantics(
-        button: true,
-        selected: active,
-        label: '${object.word}, ${object.wordMeaning}',
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => widget.onSelect(object.id),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border.all(color: color, width: active ? 3 : 2),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                color: color,
-                child: Text(
-                  object.word,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 12),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 
