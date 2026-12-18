@@ -39,6 +39,7 @@ class RemoteLessonGenerator implements LessonGenerator {
     required this.tokens,
     http.Client? client,
     this.timeout = const Duration(seconds: 75),
+    this.retryPause = const Duration(seconds: 2),
     DateTime Function()? clock,
   }) : baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), ''),
        _client = client ?? http.Client(),
@@ -47,6 +48,9 @@ class RemoteLessonGenerator implements LessonGenerator {
   final String baseUrl;
   final TokenStore tokens;
   final Duration timeout;
+
+  /// How long to wait before the one automatic retry of a transient failure.
+  final Duration retryPause;
   final http.Client _client;
   final DateTime Function() _clock;
 
@@ -57,7 +61,7 @@ class RemoteLessonGenerator implements LessonGenerator {
   }) async {
     final bytes = await File(imagePath).readAsBytes();
     final extension = imagePath.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
-    final response = await _authorized(
+    final body = await _call(
       (token) => http.MultipartRequest('POST', _uri('/v1/lessons'))
         ..headers['authorization'] = 'Bearer $token'
         ..fields['requestId'] = requestId
@@ -69,7 +73,6 @@ class RemoteLessonGenerator implements LessonGenerator {
           ),
         ),
     );
-    final body = _decode(response);
     try {
       return lessonFromServerJson(
         (body['lesson'] as Map).cast<String, Object?>(),
@@ -84,18 +87,19 @@ class RemoteLessonGenerator implements LessonGenerator {
 
   @override
   Future<Lesson> regenerateParagraph(Lesson lesson) async {
+    // One id for both attempts, so a retry never creates a second paragraph.
+    final requestId = _newId();
     final objects = [
       for (final object in lesson.retainedObjects)
         for (final phrase in object.phrases.where((p) => p.focus).take(1))
           {'word': object.word, 'focusPhrase': phrase.english},
     ];
-    final response = await _authorized(
+    final body = await _call(
       (token) => http.Request('POST', _uri('/v1/lessons/paragraph'))
         ..headers['authorization'] = 'Bearer $token'
         ..headers['content-type'] = 'application/json'
-        ..body = jsonEncode({'requestId': _newId(), 'objects': objects}),
+        ..body = jsonEncode({'requestId': requestId, 'objects': objects}),
     );
-    final body = _decode(response);
     try {
       final sentences = (((body['paragraph'] as Map)['sentences']) as List)
           .map((e) => Sentence.fromJson((e as Map).cast<String, Object?>()))
@@ -129,6 +133,25 @@ class RemoteLessonGenerator implements LessonGenerator {
   }
 
   // ---------------------------------------------------------------- plumbing
+
+  /// Sends a request and reads its answer. A failure that is probably only
+  /// the connection (no JSON answer, or the connection dropped) is tried once
+  /// more after a short pause. Both attempts use the same request id, so the
+  /// server replays a finished lesson instead of making another. A timeout is
+  /// not retried: it already took long enough.
+  Future<Map<String, Object?>> _call(
+    http.BaseRequest Function(String token) build,
+  ) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return _decode(await _authorized(build));
+      } on LessonGenerationException catch (error) {
+        final transient = error.code == 'gateway' || error.code == 'network';
+        if (!transient || attempt >= 1) rethrow;
+        await Future<void>.delayed(retryPause);
+      }
+    }
+  }
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
@@ -180,7 +203,11 @@ class RemoteLessonGenerator implements LessonGenerator {
       return body;
     }
     final error = body?['error'];
-    final code = error is Map && error['code'] is String
+    // Our server always answers JSON. Anything else (an HTML error page from
+    // the tunnel or a proxy) means the request never reached it.
+    final code = body == null
+        ? 'gateway'
+        : error is Map && error['code'] is String
         ? error['code'] as String
         : 'unknown';
     GeneratorQuota? quota;
@@ -270,6 +297,12 @@ class RemoteLessonGenerator implements LessonGenerator {
         return LessonGenerationException(
           code,
           'Không kết nối được tới máy chủ. Hãy kiểm tra mạng rồi thử lại.',
+        );
+      case 'gateway':
+        return LessonGenerationException(
+          code,
+          'Máy chủ tạm thời không phản hồi, có thể do đường truyền hoặc '
+          'đường hầm đang gián đoạn. Hãy thử lại sau ít giây; ảnh vẫn được giữ.',
         );
       case 'unauthorized':
         return LessonGenerationException(

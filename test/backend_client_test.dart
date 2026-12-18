@@ -64,6 +64,7 @@ void main() {
     tokens: tokens ?? MemoryTokenStore('saved.token'),
     client: MockClient(handler),
     timeout: timeout,
+    retryPause: Duration.zero,
     clock: () => DateTime.utc(2026, 12, 15, 10),
   );
 
@@ -267,6 +268,154 @@ void main() {
           ),
         ),
       );
+    });
+  });
+
+  group('a flaky connection', () {
+    const ngrokPage =
+        '<!DOCTYPE html><html><body>ERR_NGROK_3200 The endpoint is offline</body></html>';
+    http.Response htmlError(int status) => http.Response(
+      ngrokPage,
+      status,
+      headers: {'content-type': 'text/html'},
+    );
+    http.Response lessonOk() => jsonResponse(200, {
+      'lesson': serverFixture()['lesson'],
+      'quota': quotaJson,
+    });
+
+    test(
+      'an HTML error page from the tunnel is explained, not called a failure to create',
+      () async {
+        final generator = generatorFor((_) async => htmlError(404));
+        await expectLater(
+          generator.generate(requestId: 'req-0001', imagePath: photo),
+          throwsA(
+            isA<LessonGenerationException>()
+                .having((e) => e.code, 'code', 'gateway')
+                .having((e) => e.retryable, 'retryable', isTrue)
+                .having(
+                  (e) => e.message,
+                  'message',
+                  contains('tạm thời không phản hồi'),
+                ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'a dropped first attempt is retried once with the same request id',
+      () async {
+        final bodies = <String>[];
+        final generator = generatorFor((request) async {
+          bodies.add(latin1.decode(request.bodyBytes));
+          return bodies.length == 1 ? htmlError(503) : lessonOk();
+        });
+        final lesson = await generator.generate(
+          requestId: 'req-0001',
+          imagePath: photo,
+        );
+        expect(bodies, hasLength(2));
+        expect(lessonProblems(lesson), isEmpty);
+        // Both attempts carried the same id, so the server can replay one lesson.
+        expect(bodies.every((body) => body.contains('req-0001')), isTrue);
+      },
+    );
+
+    test('a connection that drops is retried once too', () async {
+      var calls = 0;
+      final generator = generatorFor((_) async {
+        calls++;
+        if (calls == 1) throw const SocketException('connection reset');
+        return lessonOk();
+      });
+      await generator.generate(requestId: 'req-0001', imagePath: photo);
+      expect(calls, 2);
+    });
+
+    test('it gives up after one retry', () async {
+      var calls = 0;
+      final generator = generatorFor((_) async {
+        calls++;
+        return htmlError(503);
+      });
+      await expectLater(
+        generator.generate(requestId: 'req-0001', imagePath: photo),
+        throwsA(
+          isA<LessonGenerationException>().having(
+            (e) => e.code,
+            'code',
+            'gateway',
+          ),
+        ),
+      );
+      expect(calls, 2);
+    });
+
+    test('a timeout is not retried: it already took long enough', () async {
+      var calls = 0;
+      final generator = generatorFor((_) {
+        calls++;
+        return Completer<http.Response>().future;
+      }, timeout: const Duration(milliseconds: 50));
+      await expectLater(
+        generator.generate(requestId: 'req-0001', imagePath: photo),
+        throwsA(
+          isA<LessonGenerationException>().having(
+            (e) => e.code,
+            'code',
+            'timeout',
+          ),
+        ),
+      );
+      expect(calls, 1);
+    });
+
+    test('a clear answer from the server is never retried', () async {
+      var calls = 0;
+      final generator = generatorFor((_) async {
+        calls++;
+        return jsonResponse(422, {
+          'error': {'code': 'no_objects', 'message': 'x'},
+        });
+      });
+      await expectLater(
+        generator.generate(requestId: 'req-0001', imagePath: photo),
+        throwsA(
+          isA<LessonGenerationException>().having(
+            (e) => e.code,
+            'code',
+            'no_objects',
+          ),
+        ),
+      );
+      expect(calls, 1);
+    });
+
+    test('regenerating a paragraph retries with one id as well', () async {
+      final lesson = lessonFromServerJson(
+        (serverFixture()['lesson'] as Map).cast<String, Object?>(),
+        requestId: 'req-1',
+        imagePath: 'photo.jpg',
+        createdAt: DateTime.utc(2026),
+      );
+      final ids = <Object?>[];
+      var calls = 0;
+      final generator = generatorFor((request) async {
+        calls++;
+        ids.add((jsonDecode(request.body) as Map)['requestId']);
+        if (calls == 1) return htmlError(502);
+        return jsonResponse(200, {
+          'paragraph': (serverFixture()['lesson'] as Map)['paragraph'],
+        });
+      });
+      final fresh = await generator.regenerateParagraph(
+        lesson.removeObject('laptop'),
+      );
+      expect(calls, 2);
+      expect(ids[0], ids[1]);
+      expect(fresh.stale, isFalse);
     });
   });
 
