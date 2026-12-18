@@ -205,34 +205,45 @@ void main() {
     await tester.tap(find.text('Tạo bài học'));
     await tester.pumpAndSettle();
     expect(h.generator.generateCalls, 1);
-    expect(find.text('Lưu bài học (3 cụm)'), findsOneWidget);
+    expect(find.text('Lưu · 3'), findsOneWidget);
 
     // The first object is already open: its phrases are on screen without a tap.
     expect(find.text('at my desk'), findsOneWidget);
     expect(find.text('work at a desk'), findsOneWidget);
+    expect(find.text('1 / 3'), findsOneWidget);
     // The focus phrase says it is in the paragraph; the other one does not.
-    expect(find.text('Có trong đoạn văn bên dưới'), findsOneWidget);
+    expect(
+      find.textContaining('Có trong đoạn văn', findRichText: true),
+      findsOneWidget,
+    );
 
-    // Choosing another object from the chip list opens its phrases instead.
-    await tester.tap(find.widgetWithText(ChoiceChip, 'laptop'));
+    // Swiping sideways opens the next object and its phrases replace these.
+    await tester.drag(find.byType(PageView), const Offset(-600, 0));
     await tester.pumpAndSettle();
     expect(find.text('use my laptop'), findsOneWidget);
     expect(find.text('at my desk'), findsNothing);
-    // Tapping the chosen one again keeps it open.
-    await tester.tap(find.widgetWithText(ChoiceChip, 'laptop'));
+    expect(find.text('2 / 3'), findsOneWidget);
+
+    // The arrows do the same for anyone who cannot swipe.
+    await tester.tap(find.byTooltip('Đồ vật trước'));
+    await tester.pumpAndSettle();
+    expect(find.text('at my desk'), findsOneWidget);
+    await tester.tap(find.byTooltip('Đồ vật tiếp theo'));
     await tester.pumpAndSettle();
     expect(find.text('use my laptop'), findsOneWidget);
-
-    // Back to the desk and hear a phrase.
-    await tester.tap(find.widgetWithText(ChoiceChip, 'desk'));
+    await tester.tap(find.byTooltip('Đồ vật trước'));
     await tester.pumpAndSettle();
-    expect(find.text('work at a desk'), findsOneWidget);
+
+    // Tapping a whole phrase card plays it, as the listen button does.
+    await tester.tap(find.text('work at a desk'));
+    await tester.pumpAndSettle();
+    expect(h.speech.spoken, 'work at a desk');
     await tester.tap(find.byTooltip('Nghe cụm: at my desk'));
     await tester.pumpAndSettle();
     expect(h.speech.spoken, 'at my desk');
 
-    await tester.ensureVisible(find.text('Lưu bài học (3 cụm)'));
-    await tester.tap(find.text('Lưu bài học (3 cụm)'));
+    await tester.ensureVisible(find.text('Lưu · 3'));
+    await tester.tap(find.text('Lưu · 3'));
     await tester.pumpAndSettle();
     expect(find.text('Đã lưu'), findsOneWidget);
 

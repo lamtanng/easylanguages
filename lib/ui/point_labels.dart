@@ -23,6 +23,10 @@ const List<double> _gaps = [kLabelGap, 18, 32, 50];
 const _activeColor = Color(0xFFB65B32);
 const _idleColor = Color(0xFF244A3C);
 
+/// Which tags are drawn: every one, only the chosen object's (the others stay
+/// plain dots), or none, for a clean look at the photo.
+enum TagMode { all, selected, hidden }
+
 /// Where one object's tag sits and where its arrow points, in pixels of the
 /// photo area.
 class PlacedLabel {
@@ -153,11 +157,13 @@ class PointLabels extends StatelessWidget {
     required this.objects,
     required this.selectedId,
     required this.onSelect,
+    this.mode = TagMode.all,
   });
 
   final List<LessonObject> objects;
   final String? selectedId;
   final ValueChanged<String> onSelect;
+  final TagMode mode;
 
   static const _textStyle = TextStyle(
     color: Colors.white,
@@ -167,20 +173,33 @@ class PointLabels extends StatelessWidget {
   );
   static const _chipPadding = 10.0;
 
-  double _labelWidth(LessonObject object) {
+  /// Measured in the font the tag is really drawn in, so the tag is never cut
+  /// short or left too wide.
+  double _labelWidth(BuildContext context, LessonObject object) {
     final painter = TextPainter(
-      text: TextSpan(text: object.word, style: _textStyle),
+      text: TextSpan(
+        text: object.word,
+        style: DefaultTextStyle.of(context).style.merge(_textStyle),
+      ),
       maxLines: 1,
       textDirection: TextDirection.ltr,
     )..layout();
     return painter.width + 2 * _chipPadding + 3;
   }
 
+  bool _showsTag(PlacedLabel p) =>
+      mode == TagMode.all || p.object.id == selectedId;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
+      if (mode == TagMode.hidden) return const SizedBox.shrink();
       final size = Size(box.maxWidth, box.maxHeight);
-      final placed = placeLabels(objects, size, labelWidth: _labelWidth);
+      final placed = placeLabels(
+        objects,
+        size,
+        labelWidth: (object) => _labelWidth(context, object),
+      );
       // The selected one is drawn last so its tag and arrow are never hidden.
       final ordered = [
         ...placed.where((p) => p.object.id != selectedId),
@@ -192,11 +211,18 @@ class PointLabels extends StatelessWidget {
           Positioned.fill(
             child: IgnorePointer(
               child: CustomPaint(
-                painter: _ArrowPainter(placed: ordered, selectedId: selectedId),
+                painter: _ArrowPainter(
+                  placed: ordered,
+                  selectedId: selectedId,
+                  mode: mode,
+                ),
               ),
             ),
           ),
-          for (final p in ordered) ...[_dotTarget(p), _chip(p)],
+          for (final p in ordered) ...[
+            _dotTarget(p),
+            if (_showsTag(p)) _chip(p),
+          ],
         ],
       );
     },
@@ -267,10 +293,15 @@ class PointLabels extends StatelessWidget {
 }
 
 class _ArrowPainter extends CustomPainter {
-  _ArrowPainter({required this.placed, required this.selectedId});
+  _ArrowPainter({
+    required this.placed,
+    required this.selectedId,
+    required this.mode,
+  });
 
   final List<PlacedLabel> placed;
   final String? selectedId;
+  final TagMode mode;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -280,7 +311,9 @@ class _ArrowPainter extends CustomPainter {
       final from = p.tail;
       final to = p.anchor;
       // A white halo under the line keeps it visible on dark and light photos.
-      if ((to - from).distance > 1) {
+      // A dot without a tag has no arrow.
+      final hasTag = mode == TagMode.all || p.object.id == selectedId;
+      if (hasTag && (to - from).distance > 1) {
         canvas.drawLine(
           from,
           to,
@@ -309,5 +342,7 @@ class _ArrowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ArrowPainter old) =>
-      old.selectedId != selectedId || !identical(old.placed, placed);
+      old.selectedId != selectedId ||
+      old.mode != mode ||
+      !identical(old.placed, placed);
 }

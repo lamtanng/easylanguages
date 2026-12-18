@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,7 +10,7 @@ import '../services/image_service.dart';
 import '../services/lesson_generator.dart';
 import '../state/lesson_controller.dart';
 import '../state/study_controller.dart';
-import 'point_labels.dart';
+import 'lesson_viewer.dart';
 import 'screens.dart';
 
 /// Where a normalised box lands inside an image shown at [size].
@@ -46,6 +45,24 @@ class MockNotice extends ConsumerWidget {
   }
 }
 
+/// Starts or stops speaking [text]; if it cannot, the reason is shown in a
+/// snack bar. Shared by the listen buttons and by whole cards that play on tap.
+Future<void> togglePhrasePlayback(
+  BuildContext context,
+  WidgetRef ref,
+  String keyId,
+  String text,
+) async {
+  final message = await ref
+      .read(playingPhraseProvider.notifier)
+      .toggleText(keyId, text, _slow(ref));
+  if (message != null && context.mounted) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+}
+
 class ListenText extends ConsumerWidget {
   const ListenText({
     required this.keyId,
@@ -63,17 +80,7 @@ class ListenText extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final playing = ref.watch(playingPhraseProvider) == keyId;
-    final slow = _slow(ref);
-    Future<void> onPressed() async {
-      final message = await ref
-          .read(playingPhraseProvider.notifier)
-          .toggleText(keyId, text, slow);
-      if (message != null && context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(message)));
-      }
-    }
+    Future<void> onPressed() => togglePhrasePlayback(context, ref, keyId, text);
 
     final icon = Icon(playing ? Icons.stop_rounded : Icons.volume_up_outlined);
     if (compact) {
@@ -99,26 +106,30 @@ class CreateLessonScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(createLessonProvider);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Tạo bài từ ảnh'),
-        leading: IconButton(
-          tooltip: 'Quay lại',
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => context.canPop() ? context.pop() : context.go('/'),
+    final back = IconButton(
+      tooltip: 'Quay lại',
+      icon: const Icon(Icons.arrow_back_rounded),
+      onPressed: () => context.canPop() ? context.pop() : context.go('/'),
+    );
+    // A finished lesson is a full-screen photo; every other step is a page.
+    if (state.stage == CreateStage.result) {
+      return Scaffold(
+        body: LessonViewer(
+          lesson: state.lesson!,
+          editable: true,
+          create: state,
+          onBack: () => context.canPop() ? context.pop() : context.go('/'),
         ),
-      ),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('Tạo bài từ ảnh'), leading: back),
       body: SafeArea(
         child: switch (state.stage) {
           CreateStage.idle => _PickStep(state: state),
           CreateStage.previewing ||
           CreateStage.failed => _PreviewStep(state: state),
-          CreateStage.generating => const _GeneratingStep(),
-          CreateStage.result => LessonView(
-            lesson: state.lesson!,
-            editable: true,
-            create: state,
-          ),
+          _ => const _GeneratingStep(),
         },
       ),
     );
@@ -295,461 +306,6 @@ class _PhotoFile extends StatelessWidget {
   );
 }
 
-// ------------------------------------------------------------ lesson view
-
-/// Photo with tappable labels, word/phrase cards and the paragraph. Used for
-/// a freshly generated lesson (editable) and for a saved one (read only).
-class LessonView extends ConsumerStatefulWidget {
-  const LessonView({
-    required this.lesson,
-    required this.editable,
-    this.create,
-    super.key,
-  });
-
-  final Lesson lesson;
-  final bool editable;
-  final CreateState? create;
-
-  @override
-  ConsumerState<LessonView> createState() => _LessonViewState();
-}
-
-class _LessonViewState extends ConsumerState<LessonView> {
-  // The first object is open from the start, so its phrases are on screen
-  // without a tap.
-  late String? _selectedId = widget.lesson.retainedObjects.firstOrNull?.id;
-
-  @override
-  Widget build(BuildContext context) {
-    final lesson = widget.lesson;
-    final create = widget.create;
-    final controller = ref.read(createLessonProvider.notifier);
-    final objects = lesson.retainedObjects;
-    final selected =
-        objects.where((o) => o.id == _selectedId).firstOrNull ??
-        objects.firstOrNull;
-    final busy = create?.working ?? false;
-
-    return PageContent(
-      children: [
-        const SizedBox(height: 8),
-        if (widget.editable) const MockNotice(),
-        _LabelledPhoto(
-          lesson: lesson,
-          selectedId: selected?.id,
-          onSelect: (id) => setState(() => _selectedId = id),
-        ),
-        const SizedBox(height: 12),
-        if (objects.isEmpty)
-          const MessageCard(
-            message:
-                'Không còn đồ vật nào phù hợp. Hãy chọn một ảnh khác để tạo bài.',
-          )
-        else ...[
-          const Text(
-            'Chạm vào tên trên ảnh hoặc ở đây để xem cụm từ',
-            style: TextStyle(color: _muted, fontSize: 14),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final o in objects)
-                ChoiceChip(
-                  label: Text(o.word),
-                  selected: o.id == selected?.id,
-                  onSelected: (_) => setState(() => _selectedId = o.id),
-                ),
-            ],
-          ),
-        ],
-        if (selected != null) ...[
-          const SizedBox(height: 12),
-          _ObjectCard(
-            object: selected,
-            editable: widget.editable && !(create?.saved ?? false) && !busy,
-            onRemove: () {
-              controller.removeObject(selected.id);
-              setState(() => _selectedId = null);
-            },
-            onToggle: controller.setPhraseSelected,
-          ),
-        ],
-        const SizedBox(height: 16),
-        if (objects.isNotEmpty) _ParagraphCard(lesson: lesson),
-        if (widget.editable && create != null) ...[
-          const SizedBox(height: 16),
-          if (create.message != null)
-            MessageCard(message: create.message!, isError: true),
-          _EditActions(create: create, lesson: lesson),
-        ],
-      ],
-    );
-  }
-}
-
-class _LabelledPhoto extends StatefulWidget {
-  const _LabelledPhoto({
-    required this.lesson,
-    required this.selectedId,
-    required this.onSelect,
-  });
-
-  final Lesson lesson;
-  final String? selectedId;
-  final ValueChanged<String> onSelect;
-
-  @override
-  State<_LabelledPhoto> createState() => _LabelledPhotoState();
-}
-
-class _LabelledPhotoState extends State<_LabelledPhoto> {
-  Size? _size;
-  ImageStream? _stream;
-  late final ImageStreamListener _listener = ImageStreamListener((info, _) {
-    final size = Size(
-      info.image.width.toDouble(),
-      info.image.height.toDouble(),
-    );
-    if (mounted && size != _size) setState(() => _size = size);
-  }, onError: (_, _) {});
-
-  @override
-  void initState() {
-    super.initState();
-    _stream = FileImage(
-      File(widget.lesson.imagePath),
-    ).resolve(ImageConfiguration.empty)..addListener(_listener);
-  }
-
-  @override
-  void dispose() {
-    _stream?.removeListener(_listener);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final size = _size;
-    // As large as the screen allows: the bigger the photo, the easier the
-    // dots and tags are to see and to tap.
-    final maxHeight = math.min(MediaQuery.sizeOf(context).height * 0.62, 580.0);
-    final photo = ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: size == null
-          // Until the real size is known no label is drawn, so a box can
-          // never sit on the wrong spot; the chip list below still works.
-          ? ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxHeight),
-              child: _PhotoFile(
-                path: widget.lesson.imagePath,
-                fit: BoxFit.contain,
-              ),
-            )
-          : ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxHeight),
-              child: Center(
-                child: AspectRatio(
-                  aspectRatio: size.width / size.height,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      _PhotoFile(
-                        path: widget.lesson.imagePath,
-                        fit: BoxFit.fill,
-                      ),
-                      PointLabels(
-                        objects: widget.lesson.retainedObjects,
-                        selectedId: widget.selectedId,
-                        onSelect: widget.onSelect,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-    );
-    return photo;
-  }
-}
-
-class _ObjectCard extends StatelessWidget {
-  const _ObjectCard({
-    required this.object,
-    required this.editable,
-    required this.onRemove,
-    required this.onToggle,
-  });
-
-  final LessonObject object;
-  final bool editable;
-  final VoidCallback onRemove;
-  final void Function(String phraseId, bool selected) onToggle;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // The word is only the way in; the phrases are what is learned.
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: object.word,
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: _ink,
-                        ),
-                      ),
-                      TextSpan(
-                        text: '   ${object.wordIpa}',
-                        style: const TextStyle(color: _muted, fontSize: 14),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              ListenText(
-                keyId: 'word-${object.id}',
-                text: object.word,
-                label: 'Nghe từ',
-                compact: true,
-              ),
-            ],
-          ),
-          Text(
-            object.wordMeaning,
-            style: const TextStyle(fontSize: 15, color: _muted),
-          ),
-          const SizedBox(height: 14),
-          for (final phrase in object.phrases)
-            Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F1),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  if (editable)
-                    Checkbox(
-                      value: phrase.selected,
-                      semanticLabel: 'Chọn cụm ${phrase.english} để học',
-                      onChanged: (v) => onToggle(phrase.id, v ?? false),
-                    ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          phrase.english,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            height: 1.25,
-                            fontWeight: FontWeight.w800,
-                            color: _ink,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          phrase.meaning,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            height: 1.3,
-                            color: _ink,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          phrase.ipa,
-                          style: const TextStyle(color: _muted, fontSize: 14),
-                        ),
-                        if (phrase.focus)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 6),
-                            child: Text(
-                              'Có trong đoạn văn bên dưới',
-                              style: TextStyle(
-                                color: Color(0xFF2F6B4F),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  ListenText(
-                    keyId: 'phrase-${phrase.id}',
-                    text: phrase.english,
-                    label: 'Nghe cụm',
-                    compact: true,
-                  ),
-                ],
-              ),
-            ),
-          if (editable)
-            TextButton.icon(
-              onPressed: onRemove,
-              icon: const Icon(Icons.delete_outline),
-              label: const Text('Bỏ đồ vật này'),
-            ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _ParagraphCard extends StatelessWidget {
-  const _ParagraphCard({required this.lesson});
-  final Lesson lesson;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'ĐOẠN VĂN',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.6,
-              color: Color(0xFF778078),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text.rich(
-            TextSpan(
-              style: const TextStyle(fontSize: 18, height: 1.5, color: _ink),
-              children: [
-                for (final part in lesson.highlightedParagraph())
-                  TextSpan(
-                    text: part.text,
-                    style: part.bold
-                        ? const TextStyle(fontWeight: FontWeight.w800)
-                        : null,
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (lesson.stale)
-            const Text(
-              'Đoạn văn cũ chưa khớp với các đồ vật còn lại.',
-              style: TextStyle(color: Color(0xFF9B3B1F)),
-            ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ListenText(
-              keyId: 'paragraph-${lesson.id}',
-              text: lesson.paragraph.english,
-              label: 'Nghe cả đoạn',
-            ),
-          ),
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: const Text('Bản dịch và IPA'),
-            children: [
-              for (final s in lesson.paragraph.sentences)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(s.vietnamese),
-                        Text(
-                          s.ipa,
-                          style: const TextStyle(color: _muted, fontSize: 13),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _EditActions extends ConsumerWidget {
-  const _EditActions({required this.create, required this.lesson});
-  final CreateState create;
-  final Lesson lesson;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final controller = ref.read(createLessonProvider.notifier);
-    if (create.saved) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FilledButton.icon(
-            onPressed: null,
-            icon: const Icon(Icons.check_circle_outline),
-            label: const Text('Đã lưu'),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: () => context.go('/library'),
-            child: const Text('Xem trong thư viện'),
-          ),
-          TextButton(
-            onPressed: controller.reset,
-            child: const Text('Tạo bài khác'),
-          ),
-        ],
-      );
-    }
-    final chosen = lesson.selectedPhrases.length;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (lesson.stale || lesson.retainedObjects.isEmpty) ...[
-          if (lesson.retainedObjects.isNotEmpty)
-            FilledButton.icon(
-              onPressed: create.working ? null : controller.regenerateParagraph,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Tạo lại đoạn văn'),
-            ),
-        ] else
-          FilledButton.icon(
-            onPressed: create.working ? null : controller.save,
-            icon: const Icon(Icons.bookmark_add_outlined),
-            label: Text(
-              create.working ? 'Đang lưu…' : 'Lưu bài học ($chosen cụm)',
-            ),
-          ),
-        const SizedBox(height: 8),
-        TextButton(
-          onPressed: create.working ? null : controller.backToPreview,
-          child: const Text('Chọn ảnh khác'),
-        ),
-      ],
-    );
-  }
-}
-
 // ----------------------------------------------------------------- library
 
 class LibraryScreen extends ConsumerWidget {
@@ -834,48 +390,41 @@ class LessonDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Bài học'),
-      leading: IconButton(
-        tooltip: 'Về thư viện',
-        icon: const Icon(Icons.arrow_back_rounded),
-        onPressed: () => context.go('/library'),
-      ),
-      actions: [
-        IconButton(
-          tooltip: 'Xóa bài học',
-          icon: const Icon(Icons.delete_outline),
-          onPressed: () => _confirmDelete(context, ref),
-        ),
-      ],
-    ),
-    body: SafeArea(
-      child: StudyBody(
-        builder: (state) {
-          final lesson = state.data.lessons
-              .where((l) => l.id == id)
-              .firstOrNull;
-          if (lesson == null) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('Bài học này không còn nữa.'),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: () => context.go('/library'),
-                      child: const Text('Về thư viện'),
-                    ),
-                  ],
-                ),
+    body: StudyBody(
+      builder: (state) {
+        final lesson = state.data.lessons.where((l) => l.id == id).firstOrNull;
+        if (lesson == null) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Bài học này không còn nữa.'),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: () => context.go('/library'),
+                    child: const Text('Về thư viện'),
+                  ),
+                ],
               ),
-            );
-          }
-          return LessonView(lesson: lesson, editable: false);
-        },
-      ),
+            ),
+          );
+        }
+        return LessonViewer(
+          lesson: lesson,
+          editable: false,
+          backTooltip: 'Về thư viện',
+          onBack: () => context.go('/library'),
+          actions: [
+            ViewerRoundButton(
+              icon: Icons.delete_outline,
+              tooltip: 'Xóa bài học',
+              onTap: () => _confirmDelete(context, ref),
+            ),
+          ],
+        );
+      },
     ),
   );
 

@@ -233,29 +233,48 @@ class Lesson {
 
   /// Segments of the paragraph for rendering: focus phrases come back with
   /// `bold == true`. Matching is case-insensitive on the learned form.
-  List<({String text, bool bold})> highlightedParagraph() {
+  List<({String text, bool bold})> highlightedParagraph() => [
+    for (final part in linkedParagraph()) (text: part.text, bold: part.bold),
+  ];
+
+  /// Like [highlightedParagraph], and each bold segment also names the object
+  /// its phrase belongs to, so a tap on it can open that object.
+  List<({String text, bool bold, String? objectId})> linkedParagraph() {
     final text = paragraph.english;
-    final phrases = [
-      for (final o in retainedObjects)
-        for (final p in o.phrases)
-          if (p.focus) p.english,
-    ];
-    if (phrases.isEmpty) return [(text: text, bold: false)];
+    final owners = <String, String>{};
+    for (final o in retainedObjects) {
+      for (final p in o.phrases) {
+        if (p.focus) owners.putIfAbsent(p.english.toLowerCase(), () => o.id);
+      }
+    }
+    if (owners.isEmpty) return [(text: text, bold: false, objectId: null)];
+    // Longest first, so a phrase is never cut short by a shorter one.
+    final phrases = owners.keys.toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
     final pattern = RegExp(
       phrases.map(RegExp.escape).join('|'),
       caseSensitive: false,
     );
-    final result = <({String text, bool bold})>[];
+    final result = <({String text, bool bold, String? objectId})>[];
     var cursor = 0;
     for (final match in pattern.allMatches(text)) {
       if (match.start > cursor) {
-        result.add((text: text.substring(cursor, match.start), bold: false));
+        result.add((
+          text: text.substring(cursor, match.start),
+          bold: false,
+          objectId: null,
+        ));
       }
-      result.add((text: match.group(0)!, bold: true));
+      final shown = match.group(0)!;
+      result.add((
+        text: shown,
+        bold: true,
+        objectId: owners[shown.toLowerCase()],
+      ));
       cursor = match.end;
     }
     if (cursor < text.length) {
-      result.add((text: text.substring(cursor), bold: false));
+      result.add((text: text.substring(cursor), bold: false, objectId: null));
     }
     return result;
   }
