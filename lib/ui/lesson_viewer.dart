@@ -33,6 +33,7 @@ class LessonViewer extends ConsumerStatefulWidget {
     required this.editable,
     required this.onBack,
     this.backTooltip = 'Quay lại',
+    this.startOnParagraph = false,
     this.actions = const [],
     this.create,
     super.key,
@@ -45,6 +46,10 @@ class LessonViewer extends ConsumerStatefulWidget {
   /// The screen has no app bar: the viewer draws its own controls over the photo.
   final VoidCallback onBack;
   final String backTooltip;
+
+  /// Opens on the paragraph tab, e.g. right after the learner went through
+  /// every phrase.
+  final bool startOnParagraph;
 
   /// Extra buttons for the top row (e.g. delete on a saved lesson).
   final List<Widget> actions;
@@ -61,8 +66,8 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
   late TagMode _tagMode = widget.lesson.retainedObjects.length > 5
       ? TagMode.selected
       : TagMode.all;
-  _Tab _tab = _Tab.phrases;
-  bool _full = false;
+  late _Tab _tab = widget.startOnParagraph ? _Tab.paragraph : _Tab.phrases;
+  late bool _full = widget.startOnParagraph;
   double? _dragHeight;
   Size? _imageSize;
   ImageStream? _stream;

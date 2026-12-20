@@ -115,17 +115,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tạo bài từ ảnh'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Chụp ảnh'));
-    await tester.pumpAndSettle();
-    expect(find.text('Còn 2/3 lượt tạo bài hôm nay.'), findsOneWidget);
-    expect(find.text('Tạo bài học'), findsOneWidget);
+    // The allowance is on the shooting screen, before any photo is sent.
+    expect(
+      find.textContaining('Còn 2/3 lượt tạo bài hôm nay.'),
+      findsOneWidget,
+    );
 
     h.generator.failWith = const LessonGenerationException(
       'no_objects',
       'Không thấy đồ vật rõ ràng trong ảnh.',
       retryable: false,
     );
-    await tester.tap(find.text('Tạo bài học'));
+    await tester.tap(find.byKey(const Key('shutter')));
     await tester.pumpAndSettle();
     expect(find.text('Không thấy đồ vật rõ ràng trong ảnh.'), findsOneWidget);
     expect(find.text('Thử lại'), findsNothing);

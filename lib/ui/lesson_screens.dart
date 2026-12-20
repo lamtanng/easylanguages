@@ -10,6 +10,7 @@ import '../services/image_service.dart';
 import '../services/lesson_generator.dart';
 import '../state/lesson_controller.dart';
 import '../state/study_controller.dart';
+import 'capture_flow.dart';
 import 'lesson_viewer.dart';
 import 'screens.dart';
 
@@ -21,7 +22,6 @@ Rect boxRect(NormBox box, Size size) => Rect.fromLTWH(
   box.height * size.height,
 );
 
-const _ink = Color(0xFF203D32);
 const _muted = Color(0xFF66726B);
 
 bool _slow(WidgetRef ref) =>
@@ -111,28 +111,22 @@ class CreateLessonScreen extends ConsumerWidget {
       icon: const Icon(Icons.arrow_back_rounded),
       onPressed: () => context.canPop() ? context.pop() : context.go('/'),
     );
-    // A finished lesson is a full-screen photo; every other step is a page.
-    if (state.stage == CreateStage.result) {
-      return Scaffold(
-        body: LessonViewer(
-          lesson: state.lesson!,
-          editable: true,
-          create: state,
-          onBack: () => context.canPop() ? context.pop() : context.go('/'),
-        ),
-      );
+    // The journey is photo-first: shoot, wait, overview, learn, save. Only a
+    // failed attempt falls back to a plain page (with the photo and Retry).
+    switch (state.stage) {
+      case CreateStage.result:
+        return Scaffold(body: ResultFlow(state: state));
+      case CreateStage.idle:
+        return Scaffold(body: CaptureHome(state: state));
+      case CreateStage.generating:
+        return Scaffold(body: AnalyzingScreen(imagePath: state.imagePath));
+      case CreateStage.previewing:
+      case CreateStage.failed:
+        return Scaffold(
+          appBar: AppBar(title: const Text('Tạo bài từ ảnh'), leading: back),
+          body: SafeArea(child: _PreviewStep(state: state)),
+        );
     }
-    return Scaffold(
-      appBar: AppBar(title: const Text('Tạo bài từ ảnh'), leading: back),
-      body: SafeArea(
-        child: switch (state.stage) {
-          CreateStage.idle => _PickStep(state: state),
-          CreateStage.previewing ||
-          CreateStage.failed => _PreviewStep(state: state),
-          _ => const _GeneratingStep(),
-        },
-      ),
-    );
   }
 }
 
@@ -172,41 +166,6 @@ class _PickButtons extends ConsumerWidget {
       ],
     );
   }
-}
-
-class _PickStep extends StatelessWidget {
-  const _PickStep({required this.state});
-  final CreateState state;
-
-  @override
-  Widget build(BuildContext context) => PageContent(
-    children: [
-      const SizedBox(height: 16),
-      const Text(
-        'Chụp một góc quen thuộc.',
-        style: TextStyle(
-          fontSize: 28,
-          fontWeight: FontWeight.w700,
-          color: _ink,
-        ),
-      ),
-      const SizedBox(height: 10),
-      const Text(
-        'Bàn làm việc, bếp hay phòng khách đều được. App sẽ gợi ý vài đồ vật '
-        'cùng các cụm tiếng Anh hay đi với chúng.',
-        style: TextStyle(fontSize: 16, height: 1.5, color: _muted),
-      ),
-      const SizedBox(height: 20),
-      const MockNotice(),
-      _PickButtons(state: state),
-      const SizedBox(height: 16),
-      const Text(
-        'Chỉ khi bạn nhấn "Tạo bài học" ở bước sau, ảnh mới được dùng để tạo '
-        'nội dung. Chọn lại ảnh không tốn lượt tạo.',
-        style: TextStyle(color: _muted, fontSize: 13, height: 1.5),
-      ),
-    ],
-  );
 }
 
 class _PreviewStep extends ConsumerWidget {
@@ -257,35 +216,6 @@ class _PreviewStep extends ConsumerWidget {
       ],
     );
   }
-}
-
-class _GeneratingStep extends StatelessWidget {
-  const _GeneratingStep();
-
-  @override
-  Widget build(BuildContext context) => const Center(
-    child: Padding(
-      padding: EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          CircularProgressIndicator(),
-          SizedBox(height: 20),
-          Text(
-            'Đang tạo bài học từ ảnh của bạn…',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            textAlign: TextAlign.center,
-          ),
-          SizedBox(height: 8),
-          Text(
-            'Vui lòng giữ màn hình này mở.',
-            style: TextStyle(color: _muted),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    ),
-  );
 }
 
 class _PhotoFile extends StatelessWidget {

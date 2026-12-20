@@ -116,7 +116,7 @@ class CreateLessonController extends Notifier<CreateState> {
           requestId: _newRequestId(),
           quota: state.quota,
         );
-        unawaited(_refreshQuota());
+        unawaited(refreshQuota());
       case PickCancelled():
         // Cancelling the picker leaves things exactly as they were.
         break;
@@ -136,6 +136,14 @@ class CreateLessonController extends Notifier<CreateState> {
               'Không đọc được ảnh này. Hãy chọn một ảnh khác (JPEG hoặc HEIC).',
         );
     }
+  }
+
+  /// The one-tap path: take or pick a photo and start analysing it at once.
+  /// A cancelled or refused picker leaves everything as it was and costs
+  /// nothing; only a photo that was really chosen is sent.
+  Future<void> capture(PhotoSource source) async {
+    await pick(source);
+    if (ref.mounted && state.stage == CreateStage.previewing) await confirm();
   }
 
   /// Starts the one analysis request for the previewed photo.
@@ -163,7 +171,7 @@ class CreateLessonController extends Notifier<CreateState> {
       validateLesson(lesson);
       if (!ref.mounted) return;
       state = state.copyWith(stage: CreateStage.result, lesson: lesson);
-      unawaited(_refreshQuota());
+      unawaited(refreshQuota());
     } on LessonGenerationException catch (error) {
       _fail(error.message, retryable: error.retryable, quota: error.quota);
     } on TimeoutException {
@@ -194,7 +202,7 @@ class CreateLessonController extends Notifier<CreateState> {
   }
 
   /// Best effort: the allowance line is a convenience, never a blocker.
-  Future<void> _refreshQuota() async {
+  Future<void> refreshQuota() async {
     try {
       final quota = await ref.read(lessonGeneratorProvider).quota();
       if (ref.mounted && quota != null) state = state.copyWith(quota: quota);

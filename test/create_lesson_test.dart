@@ -197,15 +197,39 @@ void main() {
 
     await tester.tap(find.text('Tạo bài từ ảnh'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Chụp ảnh'));
-    await tester.pumpAndSettle();
-    expect(find.text('Tạo bài học'), findsOneWidget);
+    // Nothing is sent until the shutter is pressed.
     expect(h.generator.generateCalls, 0);
-
-    await tester.tap(find.text('Tạo bài học'));
+    await tester.tap(find.byKey(const Key('shutter')));
     await tester.pumpAndSettle();
     expect(h.generator.generateCalls, 1);
+
+    // The overview lists every object with the phrase to learn for it.
+    expect(find.text('Tìm thấy 3 đồ vật · 3 cụm'), findsOneWidget);
+    expect(find.text('at my desk'), findsOneWidget);
+    expect(find.text('use my laptop'), findsOneWidget);
+    await tester.tap(find.text('Bắt đầu học'));
+    await tester.pumpAndSettle();
+
+    // One phrase at a time, with a way to hear it.
+    expect(find.text('at my desk'), findsOneWidget);
+    await tester.tap(find.text('Nghe cụm'));
+    await tester.pumpAndSettle();
+    expect(h.speech.spoken, 'at my desk');
+    await tester.tap(find.text('IPA ▾'));
+    await tester.pumpAndSettle();
+    expect(find.text('IPA ▾'), findsNothing);
+    await tester.tap(find.text('Cụm tiếp theo'));
+    await tester.pumpAndSettle();
+    expect(find.text('use my laptop'), findsOneWidget);
+    await tester.tap(find.text('Cụm tiếp theo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xem đoạn văn'));
+    await tester.pumpAndSettle();
+
+    // The paragraph is open and saving is one tap away.
     expect(find.text('Lưu · 3'), findsOneWidget);
+    await tester.tap(find.text('Cụm từ'));
+    await tester.pumpAndSettle();
 
     // The first object is already open: its phrases are on screen without a tap.
     expect(find.text('at my desk'), findsOneWidget);

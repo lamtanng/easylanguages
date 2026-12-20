@@ -350,9 +350,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tạo bài từ ảnh'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Chụp ảnh'));
+    await tester.tap(find.byKey(const Key('shutter')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Tạo bài học'));
+    await tester.tap(find.text('Bắt đầu học'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.text('Cụm tiếp theo'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Xem đoạn văn'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cụm từ'));
     await tester.pumpAndSettle();
     expect(find.text('Lưu · 3'), findsOneWidget);
     expect(find.text('1 / 3'), findsOneWidget);
