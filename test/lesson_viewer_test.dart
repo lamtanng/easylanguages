@@ -149,6 +149,9 @@ void main() {
       'use the desk',
       'use the lamp',
       'use the cup',
+      'desk',
+      'lamp',
+      'cup',
     ]);
     await tester.tap(find.text('Đoạn văn'));
     await tester.pumpAndSettle();
@@ -218,6 +221,20 @@ void main() {
     await tester.tap(find.text('Bỏ qua'));
     await tester.pumpAndSettle();
     expect(sheet, findsNothing);
+  });
+
+  testWidgets('the word has its sound and a button to hear it', (tester) async {
+    final photo = await makePhoto(tester, 400, 500);
+    await pumpViewer(tester, lessonOf(photo, three));
+    await tester.tap(tag('lamp'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('/lamp/ · nghĩa của lamp', findRichText: true),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('word-button')));
+    await tester.pumpAndSettle();
+    expect(h.speech.spoken, 'lamp');
   });
 
   testWidgets('hear plays the phrase in the model voice', (tester) async {

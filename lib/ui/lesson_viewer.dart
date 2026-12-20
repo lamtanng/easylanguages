@@ -111,7 +111,10 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
     // The main phrases are on the phone before anyone taps one.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _prefetch([for (final o in _objects) _phraseOf(o).english]);
+      _prefetch([
+        for (final o in _objects) _phraseOf(o).english,
+        for (final o in _objects) o.word,
+      ]);
       if (_paragraph) _prefetch([widget.lesson.paragraph.english]);
     });
   }
@@ -144,7 +147,7 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
   // ------------------------------------------------------------- geometry
 
   double _sheetHeight(double viewHeight) =>
-      math.min(math.max(400.0, viewHeight * 0.5), viewHeight * 0.7);
+      math.min(math.max(420.0, viewHeight * 0.52), viewHeight * 0.7);
 
   /// The photo, as large as fits the screen, above the sheet. When the sheet
   /// would cover the chosen dot the photo moves up until it does not.
@@ -470,6 +473,12 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
                             onClose: _close,
                             onPickPhrase: _pickPhrase,
                             onHear: () => _hear(_phraseOf(selected)),
+                            onHearWord: () => togglePhrasePlayback(
+                              context,
+                              ref,
+                              'word-${selected.id}',
+                              selected.word,
+                            ),
                             onMic: _micTap,
                             onPlayMine: _playMine,
                             onNext: _next,
@@ -605,6 +614,7 @@ class _PhraseSheet extends StatelessWidget {
     required this.onClose,
     required this.onPickPhrase,
     required this.onHear,
+    required this.onHearWord,
     required this.onMic,
     required this.onPlayMine,
     required this.onNext,
@@ -620,6 +630,7 @@ class _PhraseSheet extends StatelessWidget {
   final VoidCallback onClose;
   final ValueChanged<String> onPickPhrase;
   final VoidCallback onHear;
+  final VoidCallback onHearWord;
   final VoidCallback onMic;
   final VoidCallback onPlayMine;
   final VoidCallback onNext;
@@ -676,9 +687,64 @@ class _PhraseSheet extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          '${object.word} · ${object.wordMeaning}',
-                          style: const TextStyle(color: _muted, fontSize: 15),
+                        // The word on its own: tap to hear it. Quieter than the
+                        // big buttons below, which are for the whole phrase.
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: InkWell(
+                            key: const Key('word-button'),
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: onHearWord,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 44),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  ValueListenableBuilder<bool>(
+                                    valueListenable: waiting,
+                                    builder: (context, busy, _) => busy
+                                        ? const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: _muted,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.volume_up_outlined,
+                                            size: 18,
+                                            color: _muted,
+                                          ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text.rich(
+                                      TextSpan(
+                                        children: [
+                                          TextSpan(
+                                            text: object.word,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              color: _ink,
+                                            ),
+                                          ),
+                                          TextSpan(
+                                            text:
+                                                '  ${object.wordIpa} · ${object.wordMeaning}',
+                                          ),
+                                        ],
+                                      ),
+                                      style: const TextStyle(
+                                        color: _muted,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                       if (editable)
@@ -725,48 +791,56 @@ class _PhraseSheet extends StatelessWidget {
                         ],
                       ),
                     ),
-                  const SizedBox(height: 12),
-                  if (recording)
-                    const Center(
-                      child: Text(
-                        'Đang ghi… chạm Dừng khi nói xong.',
-                        style: TextStyle(
-                          color: _recording,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    )
-                  else if (done)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: onPlayMine,
-                            icon: const Icon(Icons.play_arrow_rounded),
-                            label: const Text('Giọng của bạn'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: onHear,
-                            icon: const Icon(Icons.play_arrow_rounded),
-                            label: const Text('Bản mẫu'),
-                          ),
-                        ),
-                      ],
-                    )
-                  else
-                    const Center(
-                      child: Text(
-                        'Nghe mẫu, nói thử, hoặc đi tiếp. Tùy bạn.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: _muted, fontSize: 15),
-                      ),
-                    ),
                 ],
               ),
+            ),
+          ),
+          // Fixed above the buttons, so it is never scrolled out of sight.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (recording)
+                  const Center(
+                    child: Text(
+                      'Đang ghi… chạm Dừng khi nói xong.',
+                      style: TextStyle(
+                        color: _recording,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  )
+                else if (done)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: onPlayMine,
+                          icon: const Icon(Icons.play_arrow_rounded),
+                          label: const Text('Giọng của bạn'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: onHear,
+                          icon: const Icon(Icons.play_arrow_rounded),
+                          label: const Text('Bản mẫu'),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  const Center(
+                    child: Text(
+                      'Nghe mẫu, nói thử, hoặc đi tiếp. Tùy bạn.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: _muted, fontSize: 15),
+                    ),
+                  ),
+              ],
             ),
           ),
           Padding(
