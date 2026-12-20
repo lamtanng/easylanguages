@@ -67,9 +67,7 @@ class ServerSpeechService implements SpeechService {
     }
     Uint8List? wav;
     try {
-      wav = await fetcher
-          .fetchAudio(text, slow: slow)
-          .timeout(fetchTimeout);
+      wav = await fetcher.fetchAudio(text, slow: slow).timeout(fetchTimeout);
     } on Object {
       wav = null;
     }

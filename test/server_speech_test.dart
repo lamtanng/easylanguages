@@ -156,50 +156,50 @@ void main() {
       expect(device.stops, 1);
     });
 
-    test('speaking is dropped when stopped while the audio is loading', () async {
-      fetcher.gate = Completer<Uint8List?>();
-      final speaking = service.speak(
-        'at my desk',
-        slow: false,
-      );
-      await service.stop();
-      fetcher.gate!.complete(Uint8List.fromList([1]));
-      await speaking;
-      expect(player.played, isEmpty);
-      expect(device.spoken, isEmpty);
-    });
+    test(
+      'speaking is dropped when stopped while the audio is loading',
+      () async {
+        fetcher.gate = Completer<Uint8List?>();
+        final speaking = service.speak('at my desk', slow: false);
+        await service.stop();
+        fetcher.gate!.complete(Uint8List.fromList([1]));
+        await speaking;
+        expect(player.played, isEmpty);
+        expect(device.spoken, isEmpty);
+      },
+    );
   });
 
   group('RemoteLessonGenerator.fetchAudio', () {
-    RemoteLessonGenerator build(
-      MockClient client, {
-      _Tokens? tokens,
-    }) => RemoteLessonGenerator(
-      baseUrl: 'https://api.example.com/',
-      tokens: tokens ?? _Tokens('saved.token'),
-      client: client,
-      retryPause: Duration.zero,
-    );
+    RemoteLessonGenerator build(MockClient client, {_Tokens? tokens}) =>
+        RemoteLessonGenerator(
+          baseUrl: 'https://api.example.com/',
+          tokens: tokens ?? _Tokens('saved.token'),
+          client: client,
+          retryPause: Duration.zero,
+        );
 
-    test('asks for the text and speed with the token and returns the bytes',
-        () async {
-      late http.Request seen;
-      final generator = build(
-        MockClient((request) async {
-          seen = request;
-          return http.Response.bytes([82, 73, 70, 70], 200);
-        }),
-      );
-      final bytes = await generator.fetchAudio('a cup of tea', slow: true);
-      expect(bytes, [82, 73, 70, 70]);
-      expect(seen.method, 'GET');
-      expect(seen.url.path, '/v1/audio');
-      expect(seen.url.queryParameters, {
-        'text': 'a cup of tea',
-        'speed': 'slow',
-      });
-      expect(seen.headers['authorization'], 'Bearer saved.token');
-    });
+    test(
+      'asks for the text and speed with the token and returns the bytes',
+      () async {
+        late http.Request seen;
+        final generator = build(
+          MockClient((request) async {
+            seen = request;
+            return http.Response.bytes([82, 73, 70, 70], 200);
+          }),
+        );
+        final bytes = await generator.fetchAudio('a cup of tea', slow: true);
+        expect(bytes, [82, 73, 70, 70]);
+        expect(seen.method, 'GET');
+        expect(seen.url.path, '/v1/audio');
+        expect(seen.url.queryParameters, {
+          'text': 'a cup of tea',
+          'speed': 'slow',
+        });
+        expect(seen.headers['authorization'], 'Bearer saved.token');
+      },
+    );
 
     test('is null when the server has no audio yet', () async {
       final generator = build(

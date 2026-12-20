@@ -21,6 +21,7 @@ final repositoryProvider = Provider<StudyRepository>((ref) {
 final widgetServiceProvider = Provider<WidgetService>(
   (ref) => IosWidgetService(),
 );
+
 /// Set to false to speak only with the device voice, even with a backend.
 const serverVoice = bool.fromEnvironment('SERVER_VOICE', defaultValue: true);
 
