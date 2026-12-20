@@ -108,6 +108,12 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
     _recorder = ref.read(voiceRecorderProvider);
     _playing = ref.read(playingPhraseProvider.notifier);
     _resolveImage();
+    // The main phrases are on the phone before anyone taps one.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _prefetch([for (final o in _objects) _phraseOf(o).english]);
+      if (_paragraph) _prefetch([widget.lesson.paragraph.english]);
+    });
   }
 
   void _resolveImage() {
@@ -165,6 +171,16 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
   }
 
   // ------------------------------------------------------------- actions
+
+  void _prefetch(List<String> texts) {
+    final slow = ref.read(studyProvider).asData?.value.data.slowSpeech ?? false;
+    unawaited(
+      ref
+          .read(speechServiceProvider)
+          .prefetch(texts, slow: slow)
+          .then<void>((_) {}, onError: (_) {}),
+    );
+  }
 
   LessonPhrase _phraseOf(LessonObject object) {
     final chosen = object.phrases.where((p) => p.id == _phraseId).firstOrNull;
@@ -366,10 +382,15 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
                                     const SizedBox(width: 8),
                                   ],
                                   _ParagraphButton(
-                                    onTap: () => setState(() {
-                                      _resetSelection();
-                                      _paragraph = true;
-                                    }),
+                                    onTap: () {
+                                      _prefetch([
+                                        widget.lesson.paragraph.english,
+                                      ]);
+                                      setState(() {
+                                        _resetSelection();
+                                        _paragraph = true;
+                                      });
+                                    },
                                   ),
                                   if (showSave) ...[
                                     const SizedBox(width: 8),

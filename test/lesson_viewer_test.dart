@@ -140,6 +140,21 @@ void main() {
     expect(find.text('Bắt đầu học'), findsNothing);
   });
 
+  testWidgets('the main phrases are fetched before anything is tapped', (
+    tester,
+  ) async {
+    final photo = await makePhoto(tester, 400, 500);
+    await pumpViewer(tester, lessonOf(photo, three));
+    expect(h.speech.prefetched, [
+      'use the desk',
+      'use the lamp',
+      'use the cup',
+    ]);
+    await tester.tap(find.text('Đoạn văn'));
+    await tester.pumpAndSettle();
+    expect(h.speech.prefetched.last, startsWith('I use the desk'));
+  });
+
   testWidgets('tapping a name opens its phrase with the three buttons', (
     tester,
   ) async {

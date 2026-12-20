@@ -90,13 +90,31 @@ class ServerSpeechService implements SpeechService {
     await fallback.stop();
   }
 
-  Future<Uint8List?> _audioFor(String text, bool slow) async {
+  @override
+  Future<void> prefetch(List<String> texts, {required bool slow}) async {
+    final parts = [for (final text in texts) ..._sentences(text)];
+    await Future.wait([for (final part in parts) _audioFor(part, slow)]);
+  }
+
+  /// Downloads in progress, so a tap during a prefetch waits for the same
+  /// download instead of starting a second one.
+  final _inFlight = <String, Future<Uint8List?>>{};
+
+  Future<Uint8List?> _audioFor(String text, bool slow) {
     final key = '${slow ? 'slow' : 'normal'}|$text';
     final cached = _cache.remove(key);
     if (cached != null) {
       _cache[key] = cached; // most recently used goes last
-      return cached;
+      return Future.value(cached);
     }
+    return _inFlight[key] ??= _download(key, text, slow).whenComplete(() {
+      // A block, not an arrow: removing returns this very future, and
+      // whenComplete would wait for it forever.
+      _inFlight.remove(key);
+    });
+  }
+
+  Future<Uint8List?> _download(String key, String text, bool slow) async {
     Uint8List? wav;
     try {
       wav = await fetcher.fetchAudio(text, slow: slow).timeout(fetchTimeout);

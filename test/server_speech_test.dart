@@ -70,6 +70,8 @@ class _Player implements WavPlayer {
 class _Device implements SpeechService {
   @override
   final ValueListenable<bool> waiting = ValueNotifier(false);
+  @override
+  Future<void> prefetch(List<String> texts, {required bool slow}) async {}
 
   final spoken = <String>[];
   int stops = 0;
@@ -168,6 +170,29 @@ void main() {
         expect(service.waiting.value, isFalse);
       },
     );
+
+    test('prefetched phrases play without another download', () async {
+      await service.prefetch([
+        'I sit at my desk.',
+        'I use my laptop.',
+      ], slow: false);
+      expect(fetcher.calls.length, 2);
+      await service.speak('I sit at my desk.', slow: false);
+      expect(fetcher.calls.length, 2);
+      expect(player.played, hasLength(1));
+    });
+
+    test('a tap during a prefetch shares its download', () async {
+      final gate = Completer<Uint8List?>();
+      fetcher.pending = {'One.': gate};
+      final prefetching = service.prefetch(['One.'], slow: false);
+      final speaking = service.speak('One.', slow: false);
+      await Future<void>.delayed(Duration.zero);
+      gate.complete(Uint8List.fromList([9]));
+      await Future.wait([prefetching, speaking]);
+      expect(fetcher.calls, ['normal:One.']);
+      expect(player.played.single.single, 9);
+    });
 
     test('stops between sentences of a paragraph', () async {
       fetcher.byText = {

@@ -30,6 +30,12 @@ class FakeWidgetService implements WidgetService {
 class FakeSpeechService implements SpeechService {
   @override
   final ValueListenable<bool> waiting = ValueNotifier(false);
+  final prefetched = <String>[];
+  @override
+  Future<void> prefetch(List<String> texts, {required bool slow}) async {
+    prefetched.addAll(texts);
+  }
+
   String? spoken;
   @override
   Future<void> speak(String text, {required bool slow}) async {

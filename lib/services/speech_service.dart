@@ -17,6 +17,10 @@ abstract interface class SpeechService {
 
   Future<void> speak(String text, {required bool slow});
   Future<void> stop();
+
+  /// Gets the recordings of these texts ready on the device, so speaking them
+  /// later starts at once. Never throws and never plays anything.
+  Future<void> prefetch(List<String> texts, {required bool slow});
 }
 
 class DeviceSpeechService implements SpeechService {
@@ -73,4 +77,8 @@ class DeviceSpeechService implements SpeechService {
     _generation++;
     await _tts.stop();
   }
+
+  // The device voice is made on the spot: nothing to get ready.
+  @override
+  Future<void> prefetch(List<String> texts, {required bool slow}) async {}
 }
