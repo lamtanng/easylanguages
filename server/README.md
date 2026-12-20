@@ -33,6 +33,9 @@ npm test                       # 50 test, không cần mạng
 | `VISION_EXTRA_BODY` | Một đối tượng JSON gộp thêm vào yêu cầu gọi model nhìn ảnh, ví dụ `{"reasoning_effort":"low"}`. Với Gemini, mức suy nghĩ thấp nhanh hơn nhiều mà vẫn chỉ điểm đúng trong lần thử |
 | `VISION_FALLBACK_MODEL` | Danh sách model (phân cách bằng dấu phẩy) thử **lần lượt**, không có `VISION_EXTRA_BODY`, khi model chính lỗi HTTP, ví dụ hết hạn mức 429. Hạn mức nhà cung cấp tính riêng từng model nên chuỗi nhiều model khác nhau giúp bài vẫn tạo được. Sau lỗi, model chính bị bỏ qua theo thời gian nhà cung cấp báo ("reset after 2m 8s" hoặc `Retry-After`), tối thiểu 15 giây, tối đa 5 phút. Mỗi lần gọi dự phòng tính vào `DAILY_GLOBAL_LIMIT`. Không dự phòng khi timeout |
 | `TEST_PAGE` | `true` để phục vụ trang test trên trình duyệt ở `/test` (mặc định tắt). Xem mục "Trang test trên trình duyệt" |
+| `TTS_ENABLED` | `true` để server tự đọc bài bằng **Kokoro-82M** (CPU, không cần GPU, giấy phép Apache 2.0). Mặc định tắt. Xem mục "Giọng đọc" |
+| `TTS_VOICE` | Giọng Kokoro, mặc định `af_heart` (nữ, en-US). Ví dụ giọng nam: `am_michael`. Đổi giọng thì audio được sinh lại vì tên file có giọng |
+| `AUDIO_DIR`, `MODEL_CACHE_DIR` | Nơi lưu file audio (mặc định `./data/audio`) và model (mặc định thư mục của thư viện; trong Docker là `/data/models`) |
 | `TEXT_MODEL` | Model cho "tạo lại đoạn văn" (chỉ chữ). Mặc định bằng `VISION_MODEL` |
 | `LESSONS_PER_DAY` | Số bài tối đa mỗi bản cài mỗi ngày (mặc định 3) |
 | `PARAGRAPHS_PER_DAY` | Số lần tạo lại đoạn văn mỗi ngày (mặc định 10) |
@@ -53,6 +56,7 @@ Mọi endpoint `/v1/*` trả `Cache-Control: no-store`. Lỗi luôn có dạng `
 | `GET /v1/quota` | `limit`, `used`, `remaining`, `resetsAt` (ISO), `timezone` |
 | `POST /v1/lessons` | `multipart/form-data`: `requestId` (8–64 ký tự `A-Za-z0-9_-`), `image` (JPEG/PNG). Trả `{requestId, lesson: {objects, paragraph}, quota}` |
 | `POST /v1/lessons/paragraph` | JSON `{requestId, objects: [{word, focusPhrase}]}` (1–5 vật). Chỉ gửi chữ, trả `{paragraph, quota}`. Không tốn lượt bài |
+| `GET /v1/audio/:key` | Chỉ có khi `TTS_ENABLED=true`. Trả file WAV (`audio/wav`) của một cụm/câu, cần token. `404` nếu chưa sinh xong hoặc không có (app dùng giọng thiết bị) |
 | `GET /healthz` | Kiểm tra sống |
 
 Xác thực: `Authorization: Bearer <token>`.
@@ -60,6 +64,21 @@ Xác thực: `Authorization: Bearer <token>`.
 Mã lỗi: `unauthorized` 401 · `invalid_request` 400 · `invalid_image` 400/413 · `quota_exceeded` 429 (kèm `error.quota.resetsAt`) · `rate_limited` 429 · `in_progress` 409 · `no_objects` 422 (ảnh không có vật rõ ràng, không tốn lượt) · `invalid_content` 422 · `provider_error` 502 · `timeout` 504 · `service_busy` 503 (chạm trần `DAILY_GLOBAL_LIMIT`).
 
 Hình dạng `lesson` khớp mô hình `Lesson` của app (`lib/domain/lesson.dart`): vị trí đồ vật là **một điểm** `point {x, y}` chuẩn hóa 0..1 từ góc trên trái (model chỉ điểm thay vì vẽ khung, dễ hơn và ít sai hơn). Server vẫn trả thêm `box` là một hình vuông nhỏ quanh điểm, **không phải kết quả nhận diện**, để app cũ còn vẽ được. Hai đồ vật không được chỉ vào cùng một chỗ. 1–2 cụm mỗi vật, một cụm `focus`, id ổn định (slug) khớp `^[a-z0-9-]{1,64}$` để dùng cho deep link widget. File mẫu: `test/fixtures/lesson_response.json`.
+
+## Giọng đọc (Kokoro)
+
+Khi `TTS_ENABLED=true`, `POST /v1/lessons` và `POST /v1/lessons/paragraph` trả thêm trường `audio` ở **cấp ngoài cùng** (không nằm trong `lesson`), khóa là câu tiếng Anh:
+
+```json
+"audio": { "at my desk": { "normal": "/v1/audio/69c7…", "slow": "/v1/audio/f8f7…" } }
+```
+
+- Server xếp hàng sinh audio **ở nền**, từng việc một (Kokoro trên CPU chậm hơn thời gian thực: khoảng 3 giây cho một câu ngắn). Thứ tự: cụm trọng tâm, câu trong đoạn văn, các cụm còn lại, rồi từ đơn. Một bài 3 đồ vật mất khoảng 1 đến 1,5 phút để có đủ cả hai tốc độ.
+- Tên file là hash của (giọng, tốc độ, câu) nên câu đã đọc rồi không bao giờ sinh lại, kể cả giữa các bài và sau khi khởi động lại.
+- `GET /v1/audio/:key` trả `404` khi file chưa có; nếu việc đang chạy thì chờ tối đa 30 giây. App nên rơi về giọng thiết bị khi gặp `404`. Hàng đợi tối đa 300 việc, quá thì bỏ qua việc mới.
+- Chỉ **câu do bài học của server tạo ra** mới được sinh audio, không có endpoint nhận chữ tùy ý.
+- Model (~100 MB bản q8) tải từ Hugging Face ở lần dùng đầu tiên (khoảng 40 giây) và nằm trong `MODEL_CACHE_DIR`. Cần mạng ra ngoài ở lần đó.
+- File WAV 16-bit mono 24 kHz, khoảng 30 KB mỗi giây tiếng. Chưa nén (mp3/opus cần thêm bộ mã hóa).
 
 ## Hành vi cần biết
 

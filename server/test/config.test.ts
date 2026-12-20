@@ -23,6 +23,14 @@ describe('loadConfig', () => {
     expect(loadConfig({ ...base, TEST_PAGE: 'true' }).testPage).toBe(true);
   });
 
+  it('keeps text-to-speech off unless asked for', () => {
+    const off = loadConfig(base);
+    expect(off).toMatchObject({ ttsEnabled: false, ttsVoice: 'af_heart', audioDir: './data/audio' });
+    expect(off.modelCacheDir).toBeUndefined();
+    const on = loadConfig({ ...base, TTS_ENABLED: 'true', TTS_VOICE: 'am_michael', MODEL_CACHE_DIR: '/data/models' });
+    expect(on).toMatchObject({ ttsEnabled: true, ttsVoice: 'am_michael', modelCacheDir: '/data/models' });
+  });
+
   it('reads an optional fallback model', () => {
     expect(loadConfig(base).visionFallbackModels).toEqual([]);
     expect(loadConfig({ ...base, VISION_FALLBACK_MODEL: 'kr/claude-haiku-4.5' }).visionFallbackModels).toEqual([

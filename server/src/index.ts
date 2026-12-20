@@ -5,6 +5,7 @@ import { loadConfig } from './config.js';
 import { HttpRouterClient } from './router-client.js';
 import { LessonService, type Logger } from './service.js';
 import { Store } from './store.js';
+import { AudioService, KokoroSynthesizer } from './tts.js';
 
 // One JSON line per event. Photos, lesson text and tokens are never logged.
 const log: Logger = (event, fields = {}) => {
@@ -21,7 +22,15 @@ const service = new LessonService({
   clock,
   log,
 });
-const app = createApp({ config, store, service, clock, log });
+const audio = config.ttsEnabled
+  ? new AudioService({
+      synth: new KokoroSynthesizer(config.ttsVoice, config.modelCacheDir),
+      dir: config.audioDir,
+      voice: config.ttsVoice,
+      log,
+    })
+  : undefined;
+const app = createApp({ config, store, service, clock, log, audio });
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   log('listening', { port: info.port });

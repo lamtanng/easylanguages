@@ -10,6 +10,7 @@ import {
 import type { ModelLesson } from '../src/schema.js';
 import { LessonService } from '../src/service.js';
 import { Store } from '../src/store.js';
+import type { AudioService } from '../src/tts.js';
 
 export const testConfig: Config = {
   port: 0,
@@ -30,6 +31,9 @@ export const testConfig: Config = {
   logValidationDetails: false,
   testPage: false,
   visionFallbackModels: [],
+  ttsEnabled: false,
+  ttsVoice: 'af_heart',
+  audioDir: './data/test-audio',
 };
 
 export const sampleModelLesson: ModelLesson = {
@@ -129,6 +133,7 @@ export function makeHarness(
   steps: Step[],
   overrides: Partial<Config> = {},
   start = new Date('2026-12-15T10:00:00+07:00'),
+  audio?: AudioService,
 ): Harness {
   let now = start;
   const clock = () => now;
@@ -137,7 +142,7 @@ export function makeHarness(
   const router = new FakeRouter(steps);
   const log = () => undefined;
   const service = new LessonService({ config, store, router, clock, log });
-  const app = createApp({ config, store, service, clock, log });
+  const app = createApp({ config, store, service, clock, log, audio });
 
   const harness: Harness = {
     app,

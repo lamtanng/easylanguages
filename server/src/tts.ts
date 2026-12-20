@@ -1,0 +1,163 @@
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import type { Logger } from './service.js';
+
+export interface Samples {
+  samples: Float32Array;
+  sampleRate: number;
+}
+
+/** Turns text into audio. The real one is Kokoro; tests use a fake. */
+export interface Synthesizer {
+  synthesize(text: string, speed: number): Promise<Samples>;
+}
+
+export type AudioSpeed = 'normal' | 'slow';
+export const SPEEDS: Record<AudioSpeed, number> = { normal: 1, slow: 0.75 };
+export interface AudioLinks {
+  normal: string;
+  slow: string;
+}
+
+const MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
+const KEY = /^[a-f0-9]{32}$/;
+/** More waiting jobs than this and new ones are skipped (the app falls back to the device voice). */
+const MAX_WAITING = 300;
+const WAIT_FOR_JOB_MS = 30_000;
+
+/** Kokoro-82M on the CPU. The model loads on first use, so a server without TTS never pays for it. */
+export class KokoroSynthesizer implements Synthesizer {
+  private model?: Promise<{ generate(text: string, o: { voice: string; speed: number }): Promise<{ audio: Float32Array; sampling_rate: number }> }>;
+
+  constructor(
+    private readonly voice: string,
+    private readonly cacheDir?: string,
+  ) {}
+
+  private load() {
+    this.model ??= (async () => {
+      if (this.cacheDir) {
+        const { env } = await import('@huggingface/transformers');
+        env.cacheDir = this.cacheDir;
+      }
+      const { KokoroTTS } = await import('kokoro-js');
+      return (await KokoroTTS.from_pretrained(MODEL_ID, { dtype: 'q8', device: 'cpu' })) as never;
+    })();
+    // A failed load must not stick: the next job tries again.
+    this.model.catch(() => {
+      this.model = undefined;
+    });
+    return this.model;
+  }
+
+  async synthesize(text: string, speed: number): Promise<Samples> {
+    const model = await this.load();
+    const out = await model.generate(text, { voice: this.voice, speed });
+    return { samples: out.audio, sampleRate: out.sampling_rate };
+  }
+}
+
+/** 16-bit mono PCM WAV: a quarter the size of the float32 WAV the library writes. */
+export function encodeWav({ samples, sampleRate }: Samples): Buffer {
+  const data = Buffer.alloc(samples.length * 2);
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]!));
+    data.writeInt16LE(Math.round(s < 0 ? s * 0x8000 : s * 0x7fff), i * 2);
+  }
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(1, 22); // mono
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
+}
+
+export interface AudioDeps {
+  synth: Synthesizer;
+  dir: string;
+  /** Part of every file's name, so changing the voice never serves old audio. */
+  voice: string;
+  log: Logger;
+}
+
+/**
+ * Audio for lesson text. Files are named by a hash of (voice, speed, text), so
+ * the same phrase is spoken once however many lessons use it. Synthesis runs
+ * one job at a time in the background: Kokoro on a CPU is slower than real time.
+ */
+export class AudioService {
+  private readonly pending = new Map<string, Promise<void>>();
+  private tail: Promise<void> = Promise.resolve();
+  private ready?: Promise<unknown>;
+
+  constructor(private readonly deps: AudioDeps) {}
+
+  key(text: string, speed: AudioSpeed): string {
+    return createHash('sha256')
+      .update(`${this.deps.voice}\n${speed}\n${text}`)
+      .digest('hex')
+      .slice(0, 32);
+  }
+
+  /** Links for one text; starts producing the audio unless it exists or is already queued. */
+  request(text: string): AudioLinks {
+    const links = {} as AudioLinks;
+    for (const speed of ['normal', 'slow'] as const) {
+      const key = this.key(text, speed);
+      links[speed] = `/v1/audio/${key}`;
+      this.enqueue(key, text, speed);
+    }
+    return links;
+  }
+
+  /** The WAV for a key; waits for a job that is already running. Null if there is none. */
+  async read(key: string): Promise<Buffer | null> {
+    if (!KEY.test(key)) return null;
+    const pending = this.pending.get(key);
+    if (pending) {
+      await Promise.race([pending, new Promise((r) => setTimeout(r, WAIT_FOR_JOB_MS).unref())]);
+    }
+    return readFile(this.path(key)).catch(() => null);
+  }
+
+  /** Resolves when every queued job has finished (for tests and shutdown). */
+  async idle(): Promise<void> {
+    while (this.pending.size > 0) await Promise.allSettled([...this.pending.values()]);
+  }
+
+  private path(key: string): string {
+    return join(this.deps.dir, `${key}.wav`);
+  }
+
+  private enqueue(key: string, text: string, speed: AudioSpeed): void {
+    if (this.pending.has(key) || this.pending.size >= MAX_WAITING) return;
+    const job = this.tail.then(async () => {
+      if (await readFile(this.path(key)).then(() => true, () => false)) return;
+      const started = Date.now();
+      try {
+        this.ready ??= mkdir(this.deps.dir, { recursive: true });
+        await this.ready;
+        const audio = await this.deps.synth.synthesize(text, SPEEDS[speed]);
+        const tmp = `${this.path(key)}.${process.pid}.tmp`;
+        await writeFile(tmp, encodeWav(audio));
+        await rename(tmp, this.path(key));
+        this.deps.log('tts_done', { speed, ms: Date.now() - started, chars: text.length });
+      } catch (error) {
+        this.deps.log('tts_failed', { speed, name: error instanceof Error ? error.name : 'unknown' });
+      }
+    });
+    const tracked = job.finally(() => this.pending.delete(key));
+    this.pending.set(key, tracked);
+    this.tail = tracked;
+  }
+}

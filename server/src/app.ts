@@ -7,6 +7,7 @@ import { prepareImage } from './image.js';
 import { RateLimiter } from './ratelimit.js';
 import { ParagraphRequestSchema } from './schema.js';
 import { TEST_PAGE_HTML } from './test-page.js';
+import type { AudioLinks, AudioService } from './tts.js';
 import { shortHash, type LessonService, type Logger } from './service.js';
 import type { Store } from './store.js';
 import type { Clock } from './time.js';
@@ -17,6 +18,8 @@ export interface AppDeps {
   service: LessonService;
   clock: Clock;
   log: Logger;
+  /** Present only when TTS_ENABLED. */
+  audio?: AudioService;
 }
 
 type Env = { Variables: { installId: string } };
@@ -31,7 +34,7 @@ function fail(error: ApiError): Response {
 }
 
 export function createApp(deps: AppDeps): Hono<Env> {
-  const { config, store, service, clock, log } = deps;
+  const { config, store, service, clock, log, audio } = deps;
   const app = new Hono<Env>();
   const installLimiter = new RateLimiter(10, 3_600_000, clock);
   const apiLimiter = new RateLimiter(30, 60_000, clock);
@@ -68,6 +71,14 @@ export function createApp(deps: AppDeps): Hono<Env> {
       }),
     );
   }
+
+  /** Audio links for every spoken text, most useful first; none when TTS is off. */
+  const audioFor = (texts: string[]): { audio?: Record<string, AudioLinks> } => {
+    if (!audio) return {};
+    const links: Record<string, AudioLinks> = {};
+    for (const text of texts) links[text] ??= audio.request(text);
+    return { audio: links };
+  };
 
   app.use('/v1/*', async (c, next) => {
     if (!apiLimiter.take(clientIp(c))) {
@@ -129,7 +140,15 @@ export function createApp(deps: AppDeps): Hono<Env> {
         image,
       });
       // Which model(s) answered is only shown to the browser test page.
-      return c.json({ requestId, lesson, quota, ...(config.testPage ? { debug: { models } } : {}) });
+      const focus = lesson.objects.flatMap((o) => o.phrases.filter((p) => p.focus));
+      const rest = lesson.objects.flatMap((o) => o.phrases.filter((p) => !p.focus));
+      const texts = [
+        ...focus.map((p) => p.english),
+        ...lesson.paragraph.sentences.map((s) => s.english),
+        ...rest.map((p) => p.english),
+        ...lesson.objects.map((o) => o.word),
+      ];
+      return c.json({ requestId, lesson, quota, ...audioFor(texts), ...(config.testPage ? { debug: { models } } : {}) });
     },
   );
 
@@ -147,8 +166,33 @@ export function createApp(deps: AppDeps): Hono<Env> {
       requestId: parsed.data.requestId,
       objects: parsed.data.objects,
     });
-    return c.json({ requestId: parsed.data.requestId, paragraph, quota });
+    const texts = paragraph.sentences.map((s) => s.english);
+    return c.json({ requestId: parsed.data.requestId, paragraph, quota, ...audioFor(texts) });
   });
+
+  if (audio) {
+    // Audio is served only once made; the app falls back to the device voice on 404.
+    const wavResponse = (c: Context<Env>, wav: Buffer | null) => {
+      if (!wav) throw new ApiError(404, 'invalid_request', 'This audio is not available.');
+      return c.body(new Uint8Array(wav), 200, {
+        'content-type': 'audio/wav',
+        'cache-control': 'private, max-age=31536000, immutable',
+      });
+    };
+    app.get('/v1/audio/:key', auth, async (c) =>
+      wavResponse(c, await audio.read(c.req.param('key') ?? '')),
+    );
+    // By text, so the app needs no stored links: a lesson saved on the phone
+    // last week still finds its audio. This only looks up; it never makes any.
+    app.get('/v1/audio', auth, async (c) => {
+      const text = (c.req.query('text') ?? '').trim();
+      if (text === '' || text.length > 300) {
+        throw new ApiError(400, 'invalid_request', 'A "text" of 1 to 300 characters is required.');
+      }
+      const speed = c.req.query('speed') === 'slow' ? 'slow' : 'normal';
+      return wavResponse(c, await audio.read(audio.key(text, speed)));
+    });
+  }
 
   return app;
 }

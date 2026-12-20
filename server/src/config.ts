@@ -48,6 +48,10 @@ const Env = z.object({
   TRUST_PROXY: bool,
   LOG_VALIDATION_DETAILS: bool,
   TEST_PAGE: bool,
+  TTS_ENABLED: bool,
+  TTS_VOICE: z.string().min(1).default('af_heart'),
+  AUDIO_DIR: z.string().default('./data/audio'),
+  MODEL_CACHE_DIR: z.string().optional(),
 });
 
 export interface Config {
@@ -76,6 +80,12 @@ export interface Config {
   logValidationDetails: boolean;
   /** Serves the browser test page at /test. Off unless asked for. */
   testPage: boolean;
+  /** Speak lesson text with Kokoro on this server (off unless asked for). */
+  ttsEnabled: boolean;
+  ttsVoice: string;
+  audioDir: string;
+  /** Where the Kokoro model files are downloaded to; the library's own folder if unset. */
+  modelCacheDir?: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -109,5 +119,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: e.TRUST_PROXY,
     logValidationDetails: e.LOG_VALIDATION_DETAILS,
     testPage: e.TEST_PAGE,
+    ttsEnabled: e.TTS_ENABLED,
+    ttsVoice: e.TTS_VOICE,
+    audioDir: e.AUDIO_DIR,
+    modelCacheDir: e.MODEL_CACHE_DIR,
   };
 }
