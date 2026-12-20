@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'domain/phrase.dart';
 import 'state/study_controller.dart';
 import 'ui/lesson_screens.dart';
+import 'ui/onboarding.dart';
 import 'ui/screens.dart';
 
 class EasyLanguagesApp extends ConsumerStatefulWidget {
@@ -26,8 +27,11 @@ class _EasyLanguagesAppState extends ConsumerState<EasyLanguagesApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _router = GoRouter(
+      redirect: _welcomeFirst,
       routes: [
         GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
+        GoRoute(path: '/welcome', builder: (_, _) => const OnboardingScreen()),
+        GoRoute(path: '/sample', builder: (_, _) => const SampleScreen()),
         GoRoute(path: '/widget', builder: (_, _) => const WidgetScreen()),
         GoRoute(path: '/create', builder: (_, _) => const CreateLessonScreen()),
         GoRoute(path: '/library', builder: (_, _) => const LibraryScreen()),
@@ -52,6 +56,24 @@ class _EasyLanguagesAppState extends ConsumerState<EasyLanguagesApp>
         // The local library is still usable if the widget channel is unavailable.
       }
     });
+  }
+
+  /// A brand new install opens on the welcome pages. Someone who already has
+  /// lessons (an update) never sees them, and any problem reading the marker
+  /// counts as "seen".
+  Future<String?> _welcomeFirst(
+    BuildContext context,
+    GoRouterState state,
+  ) async {
+    if (state.matchedLocation != '/') return null;
+    try {
+      if (await ref.read(onboardingStoreProvider).seen()) return null;
+      final study = await ref.read(studyProvider.future);
+      if (study.data.lessons.isNotEmpty) return null;
+      return '/welcome';
+    } catch (_) {
+      return null;
+    }
   }
 
   void _openLink(Uri? uri) {

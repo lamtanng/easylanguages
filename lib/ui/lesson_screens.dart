@@ -243,8 +243,14 @@ class LibraryScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(title: const Text('Bài học của bạn')),
-    bottomNavigationBar: const AppNavigation(index: 1),
+    appBar: AppBar(
+      title: const Text('Bài học của bạn'),
+      leading: IconButton(
+        tooltip: 'Quay lại',
+        icon: const Icon(Icons.arrow_back_rounded),
+        onPressed: () => context.canPop() ? context.pop() : context.go('/'),
+      ),
+    ),
     floatingActionButton: FloatingActionButton.extended(
       onPressed: () {
         ref.read(createLessonProvider.notifier).reset();

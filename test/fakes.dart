@@ -8,6 +8,7 @@ import 'package:easy_languages/services/lesson_generator.dart';
 import 'package:easy_languages/domain/phrase.dart';
 import 'package:easy_languages/services/widget_service.dart';
 import 'package:easy_languages/services/speech_service.dart';
+import 'package:easy_languages/services/onboarding_store.dart';
 import 'package:easy_languages/services/voice_recorder.dart';
 
 class FakeWidgetService implements WidgetService {
@@ -75,6 +76,16 @@ class FakeVoiceRecorder implements VoiceRecorder {
 
   @override
   Future<void> dispose() async {}
+}
+
+/// Remembers the welcome in memory; tests start as if it was already seen.
+class FakeOnboardingStore implements OnboardingStore {
+  FakeOnboardingStore({this.done = true});
+  bool done;
+  @override
+  Future<bool> seen() async => done;
+  @override
+  Future<void> markSeen() async => done = true;
 }
 
 class FakeImageSource implements ImageSourceService {

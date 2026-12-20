@@ -1,10 +1,14 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../domain/lesson.dart';
 import '../domain/phrase.dart';
 import '../state/lesson_controller.dart';
 import '../state/study_controller.dart';
+import 'onboarding.dart' show DemoPhoto;
 
 class StudyBody extends ConsumerWidget {
   const StudyBody({required this.builder, super.key});
@@ -62,130 +66,355 @@ class PageContent extends StatelessWidget {
   );
 }
 
+const _homeInk = Color(0xFF1F3A2F);
+const _homeMuted = Color(0xFF4F5B54);
+const _homeGreen = Color(0xFF244A3C);
+
+void _startCapture(BuildContext context, WidgetRef ref) {
+  ref.read(createLessonProvider.notifier).reset();
+  context.push('/create');
+}
+
+/// One thing to do. With no lessons yet: take a photo. With lessons: the last
+/// one first, a short list before it, and one button to make a new one.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(
-      title: const Row(
+    body: SafeArea(
+      child: StudyBody(
+        builder: (state) {
+          final lessons = [...state.data.lessons]
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        lessons.isEmpty ? 'Easy Languages' : 'Bài học',
+                        style: TextStyle(
+                          fontSize: lessons.isEmpty ? 20 : 28,
+                          fontWeight: FontWeight.w800,
+                          color: _homeInk,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Cài đặt',
+                      onPressed: () => context.push('/widget'),
+                      icon: const Icon(Icons.settings_outlined),
+                      style: IconButton.styleFrom(
+                        fixedSize: const Size(48, 48),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (state.error != null || state.widgetError != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: MessageCard(
+                    message: (state.error ?? state.widgetError)!,
+                    isError: state.error != null,
+                  ),
+                ),
+              Expanded(
+                child: lessons.isEmpty
+                    ? const _FirstHome()
+                    : _LessonsHome(lessons: lessons),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            key: const Key('capture-button'),
+                            onPressed: () => _startCapture(context, ref),
+                            icon: Icon(
+                              lessons.isEmpty
+                                  ? Icons.photo_camera_outlined
+                                  : Icons.add_rounded,
+                            ),
+                            label: Text(
+                              lessons.isEmpty ? 'Chụp ảnh' : 'Chụp ảnh mới',
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _homeGreen,
+                              foregroundColor: Colors.white,
+                              fixedSize: const Size.fromHeight(56),
+                              textStyle: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (lessons.isEmpty)
+                          TextButton(
+                            onPressed: () => context.push('/sample'),
+                            child: const Text('Xem bài mẫu'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
+
+class _FirstHome extends StatelessWidget {
+  const _FirstHome();
+
+  @override
+  Widget build(BuildContext context) => const Center(
+    child: Padding(
+      padding: EdgeInsets.symmetric(horizontal: 32),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(width: 220, child: DemoPhoto(height: 200)),
+            SizedBox(height: 28),
+            Text(
+              'Bài học đầu tiên của bạn',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 26,
+                height: 1.2,
+                fontWeight: FontWeight.w800,
+                color: _homeInk,
+              ),
+            ),
+            SizedBox(height: 8),
+            Text(
+              'Chụp một góc trong nhà để bắt đầu.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 17, height: 1.4, color: _homeMuted),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+String _lessonTitle(Lesson lesson) =>
+    lesson.retainedObjects.map((o) => o.word).join(', ');
+
+String _lessonCounts(Lesson lesson) =>
+    '${lesson.retainedObjects.length} đồ vật · ${lesson.selectedPhrases.length} cụm';
+
+class _LessonsHome extends StatelessWidget {
+  const _LessonsHome({required this.lessons});
+  final List<Lesson> lessons;
+
+  @override
+  Widget build(BuildContext context) {
+    final latest = lessons.first;
+    final earlier = lessons.skip(1).take(2).toList();
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          children: [
+            _LatestCard(lesson: latest),
+            if (earlier.isNotEmpty) ...[
+              const Padding(
+                padding: EdgeInsets.fromLTRB(4, 22, 4, 6),
+                child: Text(
+                  'Trước đó',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: _homeMuted,
+                  ),
+                ),
+              ),
+              Card(
+                margin: EdgeInsets.zero,
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    for (var i = 0; i < earlier.length; i++) ...[
+                      if (i > 0)
+                        const Divider(height: 1, indent: 14, endIndent: 14),
+                      _EarlierRow(lesson: earlier[i]),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+            if (lessons.length > 3)
+              Center(
+                child: TextButton(
+                  onPressed: () => context.push('/library'),
+                  child: const Text('Xem tất cả'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Widget _lessonPhoto(String path) => Image.file(
+  File(path),
+  fit: BoxFit.cover,
+  errorBuilder: (_, _, _) => const ColoredBox(
+    color: Color(0xFFE6EBDC),
+    child: Icon(Icons.image_not_supported_outlined),
+  ),
+);
+
+class _LatestCard extends StatelessWidget {
+  const _LatestCard({required this.lesson});
+  final Lesson lesson;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Mở bài gần nhất: ${_lessonTitle(lesson)}',
+    excludeSemantics: true,
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        key: const Key('latest-lesson'),
+        onTap: () => context.push('/lesson/${lesson.id}'),
+        child: SizedBox(
+          height: 240,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _lessonPhoto(lesson.imagePath),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.center,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x000E1511), Color(0xE60E1511)],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 18,
+                right: 18,
+                bottom: 16,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Bài gần nhất',
+                      style: TextStyle(
+                        color: Color(0xD9FFFFFF),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      _lessonTitle(lesson),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 24,
+                        height: 1.25,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      _lessonCounts(lesson),
+                      style: const TextStyle(
+                        color: Color(0xE6FFFFFF),
+                        fontSize: 15,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _EarlierRow extends StatelessWidget {
+  const _EarlierRow({required this.lesson});
+  final Lesson lesson;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: () => context.push('/lesson/${lesson.id}'),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
         children: [
-          Icon(Icons.spa_outlined),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Easy Languages',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontWeight: FontWeight.w700),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              width: 52,
+              height: 52,
+              child: _lessonPhoto(lesson.imagePath),
             ),
           ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _lessonTitle(lesson),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: _homeInk,
+                  ),
+                ),
+                Text(
+                  _lessonCounts(lesson),
+                  style: const TextStyle(fontSize: 15, color: _homeMuted),
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right, color: _homeMuted),
         ],
       ),
     ),
-    bottomNavigationBar: const AppNavigation(index: 0),
+  );
+}
+
+/// The three sample phrases: something to try before taking a photo.
+class SampleScreen extends ConsumerWidget {
+  const SampleScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Scaffold(
+    appBar: AppBar(title: const Text('Bài mẫu')),
     body: SafeArea(
       child: StudyBody(
         builder: (state) => PageContent(
           children: [
-            const SizedBox(height: 16),
-            Text(
-              'MỘT CHÚT MỖI NGÀY',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.secondary,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 2,
-                fontSize: 11,
-              ),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Tiếng Anh từ\nnhững điều quen thuộc.',
-              style: TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.w700,
-                height: 1.15,
-                color: Color(0xFF203D32),
-              ),
-            ),
-            const SizedBox(height: 14),
-            const Text(
-              'Nghe một cụm, hiểu cách dùng, rồi gặp lại trên màn hình khóa.',
-              style: TextStyle(
-                fontSize: 16,
-                height: 1.5,
-                color: Color(0xFF66726B),
-              ),
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: () {
-                ref.read(createLessonProvider.notifier).reset();
-                context.push('/create');
-              },
-              icon: const Icon(Icons.add_a_photo_outlined),
-              label: const Text('Tạo bài từ ảnh'),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF284E40),
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.bookmarks_outlined,
-                    color: Color(0xFFDDEBC5),
-                    size: 32,
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${state.data.savedPhrases.length} cụm trong bộ đã lưu',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        const Text(
-                          'Một khoảng nhỏ cho việc học mỗi ngày.',
-                          style: TextStyle(
-                            color: Color(0xFFD3E0D6),
-                            height: 1.4,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 22),
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Góc làm việc',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                Chip(
-                  label: const Text('Bài mẫu'),
-                  side: BorderSide.none,
-                  backgroundColor: Theme.of(
-                    context,
-                  ).colorScheme.primaryContainer,
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
             const Text(
               '3 cụm mẫu · Tiếng Anh Mỹ',
               style: TextStyle(color: Color(0xFF66726B)),
@@ -197,8 +426,6 @@ class HomeScreen extends ConsumerWidget {
               MessageCard(message: state.widgetError!),
             for (final phrase in state.data.phrases)
               PhraseCard(phrase: phrase, state: state),
-            const SizedBox(height: 12),
-            SpeechSpeedSwitch(state: state),
           ],
         ),
       ),
@@ -437,8 +664,7 @@ class WidgetScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(title: const Text('Một cụm ngoài màn hình')),
-    bottomNavigationBar: const AppNavigation(index: 2),
+    appBar: AppBar(title: const Text('Cài đặt')),
     body: SafeArea(
       child: StudyBody(
         builder: (state) {
@@ -450,7 +676,8 @@ class WidgetScreen extends ConsumerWidget {
           final supported = ref.read(widgetServiceProvider).supported;
           return PageContent(
             children: [
-              const SizedBox(height: 16),
+              SpeechSpeedSwitch(state: state),
+              const Divider(height: 32),
               const Text(
                 'Gặp lại điều vừa học.',
                 style: TextStyle(
@@ -643,35 +870,6 @@ class MessageCard extends StatelessWidget {
       liveRegion: true,
       child: Text(message, style: const TextStyle(height: 1.5)),
     ),
-  );
-}
-
-class AppNavigation extends StatelessWidget {
-  const AppNavigation({required this.index, super.key});
-  final int index;
-
-  @override
-  Widget build(BuildContext context) => NavigationBar(
-    selectedIndex: index,
-    onDestinationSelected: (value) =>
-        context.go(const ['/', '/library', '/widget'][value]),
-    destinations: const [
-      NavigationDestination(
-        icon: Icon(Icons.auto_stories_outlined),
-        selectedIcon: Icon(Icons.auto_stories),
-        label: 'Cụm của bạn',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.photo_library_outlined),
-        selectedIcon: Icon(Icons.photo_library),
-        label: 'Bài học',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.widgets_outlined),
-        selectedIcon: Icon(Icons.widgets),
-        label: 'Widget',
-      ),
-    ],
   );
 }
 

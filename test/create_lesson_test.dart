@@ -21,6 +21,7 @@ class Harness {
         widgetServiceProvider.overrideWithValue(widget),
         speechServiceProvider.overrideWithValue(speech),
         voiceRecorderProvider.overrideWithValue(recorder),
+        onboardingStoreProvider.overrideWithValue(onboarding),
         imageSourceProvider.overrideWithValue(source),
         imageStoreProvider.overrideWithValue(store),
         lessonGeneratorProvider.overrideWithValue(generator),
@@ -33,6 +34,7 @@ class Harness {
   final widget = FakeWidgetService();
   final speech = FakeSpeechService();
   final recorder = FakeVoiceRecorder();
+  final onboarding = FakeOnboardingStore();
   final source = FakeImageSource();
   final store = FakeImageStore();
   final generator = FakeLessonGenerator();
@@ -197,7 +199,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Tạo bài từ ảnh'));
+    await tester.tap(find.byKey(const Key('capture-button')));
     await tester.pumpAndSettle();
     // Nothing is sent until the shutter is pressed.
     expect(h.generator.generateCalls, 0);

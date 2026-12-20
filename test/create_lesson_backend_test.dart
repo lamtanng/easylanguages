@@ -113,7 +113,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Tạo bài từ ảnh'));
+    await tester.tap(find.byKey(const Key('capture-button')));
     await tester.pumpAndSettle();
     // The allowance is on the shooting screen, before any photo is sent.
     expect(

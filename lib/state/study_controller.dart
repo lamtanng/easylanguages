@@ -8,6 +8,7 @@ import '../domain/phrase.dart';
 import '../services/backend_client.dart';
 import '../services/image_service.dart';
 import '../services/lesson_generator.dart';
+import '../services/onboarding_store.dart';
 import '../services/widget_service.dart';
 import '../services/server_speech.dart';
 import '../services/speech_service.dart';
@@ -47,6 +48,11 @@ final lessonGeneratorProvider = Provider<LessonGenerator>((ref) {
     client: client,
   );
 });
+
+/// Whether the welcome pages were already seen on this install.
+final onboardingStoreProvider = Provider<OnboardingStore>(
+  (ref) => FileOnboardingStore(),
+);
 
 /// Records the learner's voice for the speak button.
 final voiceRecorderProvider = Provider<VoiceRecorder>((ref) {

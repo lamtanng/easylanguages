@@ -19,6 +19,7 @@ void main() {
         repositoryProvider.overrideWithValue(StudyRepository(database)),
         widgetServiceProvider.overrideWithValue(widget),
         speechServiceProvider.overrideWithValue(speech),
+        onboardingStoreProvider.overrideWithValue(FakeOnboardingStore()),
       ],
     );
     addTearDown(() async {
@@ -60,6 +61,7 @@ void main() {
           repositoryProvider.overrideWithValue(repository),
           widgetServiceProvider.overrideWithValue(widget),
           speechServiceProvider.overrideWithValue(FakeSpeechService()),
+          onboardingStoreProvider.overrideWithValue(FakeOnboardingStore()),
         ],
       );
       addTearDown(() async {
@@ -83,9 +85,84 @@ void main() {
       await tester.ensureVisible(find.text('Về các cụm của bạn'));
       await tester.tap(find.text('Về các cụm của bạn'));
       await tester.pumpAndSettle();
-      expect(find.text('Góc làm việc'), findsOneWidget);
+      expect(find.text('Bài học đầu tiên của bạn'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets(
+    'home with no lessons has one job, and the sample is behind a link',
+    (tester) async {
+      final database = StudyDatabase(NativeDatabase.memory());
+      final container = ProviderContainer(
+        overrides: [
+          repositoryProvider.overrideWithValue(StudyRepository(database)),
+          widgetServiceProvider.overrideWithValue(FakeWidgetService()),
+          speechServiceProvider.overrideWithValue(FakeSpeechService()),
+          onboardingStoreProvider.overrideWithValue(FakeOnboardingStore()),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+      await tester.runAsync(() => container.read(studyProvider.future));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const EasyLanguagesApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bài học đầu tiên của bạn'), findsOneWidget);
+      expect(find.byKey(const Key('capture-button')), findsOneWidget);
+      expect(find.text('a cup of tea'), findsNothing);
+      await tester.tap(find.text('Xem bài mẫu'));
+      await tester.pumpAndSettle();
+      expect(find.text('a cup of tea'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('a new install sees the welcome once; skipping goes home', (
+    tester,
+  ) async {
+    final database = StudyDatabase(NativeDatabase.memory());
+    final store = FakeOnboardingStore(done: false);
+    final container = ProviderContainer(
+      overrides: [
+        repositoryProvider.overrideWithValue(StudyRepository(database)),
+        widgetServiceProvider.overrideWithValue(FakeWidgetService()),
+        speechServiceProvider.overrideWithValue(FakeSpeechService()),
+        onboardingStoreProvider.overrideWithValue(store),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await database.close();
+    });
+    await tester.runAsync(() => container.read(studyProvider.future));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const EasyLanguagesApp(),
+      ),
+    );
+    // The redirect reads the saved lessons, which needs a real turn of the loop.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chụp một món đồ'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('onboarding-next')));
+    await tester.pumpAndSettle();
+    expect(find.text('Chỉ ba bước'), findsOneWidget);
+    expect(find.text('Chụp ảnh đầu tiên'), findsOneWidget);
+    await tester.tap(find.text('Bỏ qua'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bài học đầu tiên của bạn'), findsOneWidget);
+    expect(store.done, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
 }
