@@ -43,6 +43,25 @@ describe('encodeWav', () => {
 });
 
 describe('AudioService', () => {
+  it('makes every normal-speed clip before any slow one', async () => {
+    const { audio, synth } = audioService();
+    audio.requestAll(['one', 'two', 'three']);
+    await audio.idle();
+    expect(synth.calls.map((c) => c.speed)).toEqual([1, 1, 1, 0.75, 0.75, 0.75]);
+    expect(synth.calls.slice(0, 3).map((c) => c.text)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('a clip someone is waiting for jumps the queue', async () => {
+    const { audio, synth } = audioService();
+    const links = audio.requestAll(['one', 'two', 'three', 'four']);
+    // 'four' is last in line; asking for it now moves it up front.
+    const waiting = audio.read(links.four!.normal.split('/').pop()!);
+    await audio.idle();
+    expect(await waiting).not.toBeNull();
+    // 'one' was already being made; 'four' came right after it, before 'two'.
+    expect(synth.calls.slice(0, 3).map((c) => c.text)).toEqual(['one', 'four', 'two']);
+  });
+
   it('makes both speeds once per text and reuses the files', async () => {
     const { audio, synth, dir } = audioService();
     const links = audio.request('a cup of tea');

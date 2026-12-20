@@ -94,10 +94,12 @@ export interface AudioDeps {
  * Audio for lesson text. Files are named by a hash of (voice, speed, text), so
  * the same phrase is spoken once however many lessons use it. Synthesis runs
  * one job at a time in the background: Kokoro on a CPU is slower than real time.
+ * A text the app asks for while it is still waiting jumps the queue.
  */
 export class AudioService {
   private readonly pending = new Map<string, Promise<void>>();
-  private tail: Promise<void> = Promise.resolve();
+  private readonly queue: Job[] = [];
+  private running = false;
   private ready?: Promise<unknown>;
 
   constructor(private readonly deps: AudioDeps) {}
@@ -111,20 +113,36 @@ export class AudioService {
 
   /** Links for one text; starts producing the audio unless it exists or is already queued. */
   request(text: string): AudioLinks {
-    const links = {} as AudioLinks;
+    return this.requestAll([text])[text]!;
+  }
+
+  /**
+   * Links for several texts, in the order they matter. Every normal-speed
+   * recording is queued before any slow one, so the speed people use most is
+   * ready first.
+   */
+  requestAll(texts: string[]): Record<string, AudioLinks> {
+    const links: Record<string, AudioLinks> = {};
     for (const speed of ['normal', 'slow'] as const) {
-      const key = this.key(text, speed);
-      links[speed] = `/v1/audio/${key}`;
-      this.enqueue(key, text, speed);
+      for (const text of texts) {
+        const key = this.key(text, speed);
+        (links[text] ??= {} as AudioLinks)[speed] = `/v1/audio/${key}`;
+        this.enqueue(key, text, speed);
+      }
     }
     return links;
   }
 
-  /** The WAV for a key; waits for a job that is already running. Null if there is none. */
+  /**
+   * The WAV for a key; waits for a job that is already queued, and moves it to
+   * the front of the queue first, since someone is waiting for it now. Null if
+   * there is none.
+   */
   async read(key: string): Promise<Buffer | null> {
     if (!KEY.test(key)) return null;
     const pending = this.pending.get(key);
     if (pending) {
+      this.promote(key);
       await Promise.race([pending, new Promise((r) => setTimeout(r, WAIT_FOR_JOB_MS).unref())]);
     }
     return readFile(this.path(key)).catch(() => null);
@@ -139,25 +157,56 @@ export class AudioService {
     return join(this.deps.dir, `${key}.wav`);
   }
 
+  private promote(key: string): void {
+    const at = this.queue.findIndex((job) => job.key === key);
+    if (at > 0) this.queue.unshift(...this.queue.splice(at, 1));
+  }
+
   private enqueue(key: string, text: string, speed: AudioSpeed): void {
     if (this.pending.has(key) || this.pending.size >= MAX_WAITING) return;
-    const job = this.tail.then(async () => {
-      if (await readFile(this.path(key)).then(() => true, () => false)) return;
-      const started = Date.now();
-      try {
-        this.ready ??= mkdir(this.deps.dir, { recursive: true });
-        await this.ready;
-        const audio = await this.deps.synth.synthesize(text, SPEEDS[speed]);
-        const tmp = `${this.path(key)}.${process.pid}.tmp`;
-        await writeFile(tmp, encodeWav(audio));
-        await rename(tmp, this.path(key));
-        this.deps.log('tts_done', { speed, ms: Date.now() - started, chars: text.length });
-      } catch (error) {
-        this.deps.log('tts_failed', { speed, name: error instanceof Error ? error.name : 'unknown' });
-      }
-    });
-    const tracked = job.finally(() => this.pending.delete(key));
-    this.pending.set(key, tracked);
-    this.tail = tracked;
+    const done = new Promise<void>((resolve) => this.queue.push({ key, text, speed, resolve }));
+    this.pending.set(key, done);
+    void this.work();
   }
+
+  /** One worker, so Kokoro never runs two syntheses at once. */
+  private async work(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      for (let job = this.queue.shift(); job; job = this.queue.shift()) {
+        try {
+          await this.make(job);
+        } finally {
+          this.pending.delete(job.key);
+          job.resolve();
+        }
+      }
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async make({ key, text, speed }: Job): Promise<void> {
+    if (await readFile(this.path(key)).then(() => true, () => false)) return;
+    const started = Date.now();
+    try {
+      this.ready ??= mkdir(this.deps.dir, { recursive: true });
+      await this.ready;
+      const audio = await this.deps.synth.synthesize(text, SPEEDS[speed]);
+      const tmp = `${this.path(key)}.${process.pid}.tmp`;
+      await writeFile(tmp, encodeWav(audio));
+      await rename(tmp, this.path(key));
+      this.deps.log('tts_done', { speed, ms: Date.now() - started, chars: text.length });
+    } catch (error) {
+      this.deps.log('tts_failed', { speed, name: error instanceof Error ? error.name : 'unknown' });
+    }
+  }
+}
+
+interface Job {
+  key: string;
+  text: string;
+  speed: AudioSpeed;
+  resolve: () => void;
 }

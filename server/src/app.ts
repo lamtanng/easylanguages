@@ -75,9 +75,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   /** Audio links for every spoken text, most useful first; none when TTS is off. */
   const audioFor = (texts: string[]): { audio?: Record<string, AudioLinks> } => {
     if (!audio) return {};
-    const links: Record<string, AudioLinks> = {};
-    for (const text of texts) links[text] ??= audio.request(text);
-    return { audio: links };
+    return { audio: audio.requestAll([...new Set(texts)]) };
   };
 
   app.use('/v1/*', async (c, next) => {
