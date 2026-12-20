@@ -38,17 +38,35 @@ class ServerSpeechService implements SpeechService {
   final _cache = <String, Uint8List>{};
   int _generation = 0;
 
+  /// The server makes one recording per sentence, so a paragraph is spoken
+  /// sentence by sentence. If any sentence has no recording the whole text is
+  /// read in the device voice, rather than switching voices half way.
   @override
   Future<void> speak(String text, {required bool slow}) async {
     final generation = ++_generation;
-    final wav = await _audioFor(text, slow);
+    final parts = _sentences(text);
+    final wavs = await Future.wait(parts.map((part) => _audioFor(part, slow)));
     // Stopped, or another phrase was started, while the audio was loading.
     if (generation != _generation) return;
-    if (wav == null) {
+    if (wavs.contains(null)) {
       await fallback.speak(text, slow: slow);
       return;
     }
-    await player.play(wav);
+    for (final wav in wavs) {
+      if (generation != _generation) return;
+      await player.play(wav!);
+    }
+  }
+
+  static final _sentenceBreak = RegExp(r'(?<=[.!?])\s+');
+
+  static List<String> _sentences(String text) {
+    final parts = text
+        .split(_sentenceBreak)
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty)
+        .toList();
+    return parts.isEmpty ? [text] : parts;
   }
 
   @override

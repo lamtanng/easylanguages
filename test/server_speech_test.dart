@@ -22,6 +22,9 @@ class _Tokens implements TokenStore {
 class _Fetcher implements AudioFetcher {
   final calls = <String>[];
   Uint8List? answer = Uint8List.fromList([1, 2, 3]);
+
+  /// When set, only these texts have audio (the rest answer null).
+  Map<String, Uint8List>? byText;
   Completer<Uint8List?>? gate;
   Object? error;
 
@@ -30,6 +33,7 @@ class _Fetcher implements AudioFetcher {
     calls.add('${slow ? 'slow' : 'normal'}:$text');
     if (error != null) throw error!;
     if (gate != null) return gate!.future;
+    if (byText != null) return byText![text];
     return answer;
   }
 }
@@ -92,6 +96,50 @@ void main() {
       expect(fetcher.calls, ['normal:at my desk']);
       expect(player.played, hasLength(1));
       expect(device.spoken, isEmpty);
+    });
+
+    test('speaks a paragraph one sentence at a time, in order', () async {
+      fetcher.byText = {
+        'I sit at my desk.': Uint8List.fromList([1]),
+        'I use my laptop.': Uint8List.fromList([2]),
+        'I drink tea!': Uint8List.fromList([3]),
+      };
+      await service.speak(
+        'I sit at my desk. I use my laptop. I drink tea!',
+        slow: false,
+      );
+      expect(fetcher.calls, [
+        'normal:I sit at my desk.',
+        'normal:I use my laptop.',
+        'normal:I drink tea!',
+      ]);
+      expect(player.played.map((wav) => wav.single), [1, 2, 3]);
+      expect(device.spoken, isEmpty);
+    });
+
+    test(
+      'reads the whole paragraph in the device voice if a sentence is missing',
+      () async {
+        fetcher.byText = {
+          'One.': Uint8List.fromList([1]),
+        };
+        await service.speak('One. Two.', slow: true);
+        expect(player.played, isEmpty);
+        expect(device.spoken, ['slow:One. Two.']);
+      },
+    );
+
+    test('stops between sentences of a paragraph', () async {
+      fetcher.byText = {
+        'One.': Uint8List.fromList([1]),
+        'Two.': Uint8List.fromList([2]),
+      };
+      player.hold = true;
+      final speaking = service.speak('One. Two.', slow: false);
+      await Future<void>.delayed(Duration.zero);
+      await service.stop();
+      await speaking;
+      expect(player.played, hasLength(1));
     });
 
     test('asks for the slow recording when slow', () async {
