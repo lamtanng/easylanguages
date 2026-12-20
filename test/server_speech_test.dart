@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:easy_languages/services/backend_client.dart';
 import 'package:easy_languages/services/server_speech.dart';
@@ -26,6 +27,9 @@ class _Fetcher implements AudioFetcher {
   /// When set, only these texts have audio (the rest answer null).
   Map<String, Uint8List>? byText;
   Completer<Uint8List?>? gate;
+
+  /// Texts whose answer the test releases by hand.
+  Map<String, Completer<Uint8List?>>? pending;
   Object? error;
 
   @override
@@ -33,6 +37,8 @@ class _Fetcher implements AudioFetcher {
     calls.add('${slow ? 'slow' : 'normal'}:$text');
     if (error != null) throw error!;
     if (gate != null) return gate!.future;
+    final held = pending?[text];
+    if (held != null) return held.future;
     if (byText != null) return byText![text];
     return answer;
   }
@@ -62,6 +68,9 @@ class _Player implements WavPlayer {
 }
 
 class _Device implements SpeechService {
+  @override
+  final ValueListenable<bool> waiting = ValueNotifier(false);
+
   final spoken = <String>[];
   int stops = 0;
   @override
@@ -118,14 +127,45 @@ void main() {
     });
 
     test(
-      'reads the whole paragraph in the device voice if a sentence is missing',
+      'plays the sentences it has, then reads from the first missing one in the device voice',
       () async {
         fetcher.byText = {
           'One.': Uint8List.fromList([1]),
         };
-        await service.speak('One. Two.', slow: true);
+        await service.speak('One. Two. Three.', slow: true);
+        expect(player.played.map((wav) => wav.single), [1]);
+        expect(device.spoken, ['slow:Two. Three.']);
+      },
+    );
+
+    test(
+      'with no recording at all the whole text is read by the device',
+      () async {
+        fetcher.answer = null;
+        await service.speak('One. Two.', slow: false);
         expect(player.played, isEmpty);
-        expect(device.spoken, ['slow:One. Two.']);
+        expect(device.spoken, ['normal:One. Two.']);
+      },
+    );
+
+    test(
+      'the first sentence plays while the others are still loading',
+      () async {
+        final second = Completer<Uint8List?>();
+        fetcher.pending = {'Two.': second};
+        fetcher.byText = {
+          'One.': Uint8List.fromList([1]),
+        };
+        final done = service.speak('One. Two.', slow: false);
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(player.played.map((wav) => wav.single), [1]);
+        // Waiting again for the second one, with the button showing it.
+        expect(service.waiting.value, isTrue);
+        second.complete(Uint8List.fromList([2]));
+        await done;
+        expect(player.played.map((wav) => wav.single), [1, 2]);
+        expect(service.waiting.value, isFalse);
       },
     );
 

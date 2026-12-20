@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -444,6 +445,7 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
                             mic: _mic,
                             editable: _canEdit,
                             bottomInset: pad.bottom,
+                            waiting: ref.read(speechServiceProvider).waiting,
                             onClose: _close,
                             onPickPhrase: _pickPhrase,
                             onHear: () => _hear(_phraseOf(selected)),
@@ -578,6 +580,7 @@ class _PhraseSheet extends StatelessWidget {
     required this.mic,
     required this.editable,
     required this.bottomInset,
+    required this.waiting,
     required this.onClose,
     required this.onPickPhrase,
     required this.onHear,
@@ -592,6 +595,7 @@ class _PhraseSheet extends StatelessWidget {
   final _Mic mic;
   final bool editable;
   final double bottomInset;
+  final ValueListenable<bool> waiting;
   final VoidCallback onClose;
   final ValueChanged<String> onPickPhrase;
   final VoidCallback onHear;
@@ -750,11 +754,15 @@ class _PhraseSheet extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                _RoundAction(
-                  key: const Key('hear-button'),
-                  icon: Icons.volume_up_outlined,
-                  label: 'Nghe mẫu',
-                  onTap: recording ? null : onHear,
+                ValueListenableBuilder<bool>(
+                  valueListenable: waiting,
+                  builder: (context, busy, _) => _RoundAction(
+                    key: const Key('hear-button'),
+                    icon: Icons.volume_up_outlined,
+                    label: 'Nghe mẫu',
+                    busy: busy,
+                    onTap: recording ? null : onHear,
+                  ),
                 ),
                 _RoundAction(
                   key: const Key('mic-button'),
@@ -788,9 +796,12 @@ class _RoundAction extends StatelessWidget {
     required this.onTap,
     this.size = 60,
     this.fill,
+    this.busy = false,
     super.key,
   });
 
+  /// Shows a spinner instead of the icon: the app is waiting for something.
+  final bool busy;
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
@@ -829,11 +840,19 @@ class _RoundAction extends StatelessWidget {
                   child: SizedBox(
                     width: size,
                     height: size,
-                    child: Icon(
-                      icon,
-                      size: size * 0.42,
-                      color: fill == null ? _ink : Colors.white,
-                    ),
+                    child: busy
+                        ? Padding(
+                            padding: EdgeInsets.all(size * 0.28),
+                            child: const CircularProgressIndicator(
+                              strokeWidth: 3,
+                              color: _green,
+                            ),
+                          )
+                        : Icon(
+                            icon,
+                            size: size * 0.42,
+                            color: fill == null ? _ink : Colors.white,
+                          ),
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -1006,10 +1025,23 @@ class _ParagraphViewState extends ConsumerState<_ParagraphView> {
                           'paragraph-${lesson.id}',
                           lesson.paragraph.english,
                         ),
-                        icon: Icon(
-                          playing
-                              ? Icons.stop_rounded
-                              : Icons.volume_up_outlined,
+                        icon: ValueListenableBuilder<bool>(
+                          valueListenable: ref
+                              .read(speechServiceProvider)
+                              .waiting,
+                          builder: (context, busy, _) => busy && playing
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.5,
+                                  ),
+                                )
+                              : Icon(
+                                  playing
+                                      ? Icons.stop_rounded
+                                      : Icons.volume_up_outlined,
+                                ),
                         ),
                         label: Text(playing ? 'Dừng' : 'Nghe cả đoạn'),
                       ),

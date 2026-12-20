@@ -125,6 +125,20 @@ describe('audio over HTTP', () => {
     expect(missing.status).toBe(404);
   });
 
+  it('a new lesson is returned once its main phrases are spoken', async () => {
+    const { audio, synth, dir } = audioService();
+    const h = makeHarness([sampleModelLesson], { ttsEnabled: true }, undefined, audio);
+    const token = await h.install();
+    const res = await h.postLesson(token, 'request-0010');
+    const body = (await res.json()) as { lesson: { objects: { phrases: { english: string; focus: boolean }[] }[] } };
+    const focus = body.lesson.objects.flatMap((o) => o.phrases.filter((p) => p.focus).map((p) => p.english));
+    // No waiting for the queue to empty: these files exist already.
+    const made = readdirSync(dir).filter((f) => f.endsWith('.wav')).length;
+    expect(made).toBeGreaterThanOrEqual(focus.length);
+    expect(synth.calls.slice(0, focus.length).map((c) => c.text)).toEqual(focus);
+    await audio.idle();
+  });
+
   it('finds audio by its text, at either speed, without making any', async () => {
     const { audio, synth } = audioService();
     const h = makeHarness([sampleModelLesson], { ttsEnabled: true }, undefined, audio);

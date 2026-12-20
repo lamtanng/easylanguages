@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:easy_languages/domain/lesson.dart';
 import 'package:easy_languages/services/image_service.dart';
 import 'package:easy_languages/services/lesson_generator.dart';
@@ -26,6 +28,8 @@ class FakeWidgetService implements WidgetService {
 }
 
 class FakeSpeechService implements SpeechService {
+  @override
+  final ValueListenable<bool> waiting = ValueNotifier(false);
   String? spoken;
   @override
   Future<void> speak(String text, {required bool slow}) async {

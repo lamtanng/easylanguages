@@ -148,6 +148,16 @@ export class AudioService {
     return readFile(this.path(key)).catch(() => null);
   }
 
+  /**
+   * Resolves when the recordings of these texts are made (or after [timeoutMs],
+   * whichever is first), so a lesson can wait for the audio people tap first.
+   */
+  async whenSpoken(texts: string[], speed: AudioSpeed, timeoutMs: number): Promise<void> {
+    const jobs = texts.flatMap((text) => this.pending.get(this.key(text, speed)) ?? []);
+    if (jobs.length === 0) return;
+    await Promise.race([Promise.allSettled(jobs), new Promise((r) => setTimeout(r, timeoutMs).unref())]);
+  }
+
   /** Resolves when every queued job has finished (for tests and shutdown). */
   async idle(): Promise<void> {
     while (this.pending.size > 0) await Promise.allSettled([...this.pending.values()]);

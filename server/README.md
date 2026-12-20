@@ -73,7 +73,7 @@ Khi `TTS_ENABLED=true`, `POST /v1/lessons` và `POST /v1/lessons/paragraph` tr�
 "audio": { "at my desk": { "normal": "/v1/audio/69c7…", "slow": "/v1/audio/f8f7…" } }
 ```
 
-- Server xếp hàng sinh audio **ở nền**, từng việc một (Kokoro trên CPU chậm hơn thời gian thực: khoảng 3 giây cho một câu ngắn). Thứ tự: cụm trọng tâm, câu trong đoạn văn, các cụm còn lại, rồi từ đơn. Một bài 3 đồ vật mất khoảng 1 đến 1,5 phút để có đủ cả hai tốc độ.
+- Server xếp hàng sinh audio **ở nền**, từng việc một (Kokoro trên CPU chậm hơn thời gian thực: khoảng 3 giây cho một câu ngắn). Thứ tự: tất cả file tốc độ thường (cụm trọng tâm, câu trong đoạn văn, các cụm còn lại, từ đơn), rồi mới đến tốc độ chậm. Khi app xin một file còn đang chờ, file đó được đưa lên đầu hàng. `POST /v1/lessons` chỉ trả kết quả sau khi các cụm trọng tâm (tốc độ thường) đã xong, tối đa 25 giây, nên bấm vào cụm chính gần như luôn nghe được ngay. Một bài 3 đồ vật mất khoảng 1 đến 1,5 phút để có đủ cả hai tốc độ.
 - Tên file là hash của (giọng, tốc độ, câu) nên câu đã đọc rồi không bao giờ sinh lại, kể cả giữa các bài và sau khi khởi động lại.
 - `GET /v1/audio/:key` trả `404` khi file chưa có; nếu việc đang chạy thì chờ tối đa 30 giây. App nên rơi về giọng thiết bị khi gặp `404`. Hàng đợi tối đa 300 việc, quá thì bỏ qua việc mới.
 - Chỉ **câu do bài học của server tạo ra** mới được sinh audio, không có endpoint nhận chữ tùy ý.

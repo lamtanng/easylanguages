@@ -1,6 +1,6 @@
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 /// Looks up the server's recording of a phrase. Returns null when there is
@@ -11,11 +11,18 @@ abstract interface class AudioFetcher {
 }
 
 abstract interface class SpeechService {
+  /// True while a phrase has been asked for but nothing is audible yet (the
+  /// server's recording is still coming), so a button can show it is working.
+  ValueListenable<bool> get waiting;
+
   Future<void> speak(String text, {required bool slow});
   Future<void> stop();
 }
 
 class DeviceSpeechService implements SpeechService {
+  @override
+  final ValueListenable<bool> waiting = ValueNotifier(false);
+
   final FlutterTts _tts = FlutterTts();
   bool _ready = false;
   int _generation = 0;

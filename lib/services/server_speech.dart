@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'speech_service.dart';
@@ -22,7 +22,7 @@ class ServerSpeechService implements SpeechService {
     required this.fetcher,
     required this.player,
     required this.fallback,
-    this.fetchTimeout = const Duration(seconds: 8),
+    this.fetchTimeout = const Duration(seconds: 20),
     this.cacheSize = 40,
   });
 
@@ -38,23 +38,37 @@ class ServerSpeechService implements SpeechService {
   final _cache = <String, Uint8List>{};
   int _generation = 0;
 
+  @override
+  final ValueNotifier<bool> waiting = ValueNotifier(false);
+
   /// The server makes one recording per sentence, so a paragraph is spoken
-  /// sentence by sentence. If any sentence has no recording the whole text is
-  /// read in the device voice, rather than switching voices half way.
+  /// sentence by sentence: all are fetched at once, and the first plays as
+  /// soon as it arrives while the others are still coming. A sentence with no
+  /// recording, and the ones after it, are read in the device voice.
   @override
   Future<void> speak(String text, {required bool slow}) async {
     final generation = ++_generation;
     final parts = _sentences(text);
-    final wavs = await Future.wait(parts.map((part) => _audioFor(part, slow)));
-    // Stopped, or another phrase was started, while the audio was loading.
-    if (generation != _generation) return;
-    if (wavs.contains(null)) {
-      await fallback.speak(text, slow: slow);
-      return;
-    }
-    for (final wav in wavs) {
-      if (generation != _generation) return;
-      await player.play(wav!);
+    final loading = [for (final part in parts) _audioFor(part, slow)];
+    waiting.value = true;
+    try {
+      for (var i = 0; i < parts.length; i++) {
+        final wav = await loading[i];
+        // Stopped, or another phrase was started, while the audio was loading.
+        if (generation != _generation) return;
+        if (wav == null) {
+          waiting.value = false;
+          await fallback.speak(parts.sublist(i).join(' '), slow: slow);
+          return;
+        }
+        waiting.value = false;
+        await player.play(wav);
+        if (generation != _generation) return;
+        // The next sentence may still be loading: the button waits again.
+        waiting.value = true;
+      }
+    } finally {
+      if (generation == _generation) waiting.value = false;
     }
   }
 

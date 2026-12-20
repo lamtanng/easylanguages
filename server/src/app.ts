@@ -12,6 +12,9 @@ import { shortHash, type LessonService, type Logger } from './service.js';
 import type { Store } from './store.js';
 import type { Clock } from './time.js';
 
+/** How long a new lesson may wait for its main phrases to be spoken. */
+const FIRST_AUDIO_WAIT_MS = 25_000;
+
 export interface AppDeps {
   config: Config;
   store: Store;
@@ -146,7 +149,11 @@ export function createApp(deps: AppDeps): Hono<Env> {
         ...rest.map((p) => p.english),
         ...lesson.objects.map((o) => o.word),
       ];
-      return c.json({ requestId, lesson, quota, ...audioFor(texts), ...(config.testPage ? { debug: { models } } : {}) });
+      const links = audioFor(texts);
+      // The phrases people tap first are ready when the lesson appears; the rest
+      // is made in the background.
+      await audio?.whenSpoken(focus.map((p) => p.english), 'normal', FIRST_AUDIO_WAIT_MS);
+      return c.json({ requestId, lesson, quota, ...links, ...(config.testPage ? { debug: { models } } : {}) });
     },
   );
 
