@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import '../domain/lesson.dart';
 import 'lesson_generator.dart';
+import 'speech_service.dart';
 
 /// Where the per-install token is kept. On iOS this is the Keychain, which
 /// also survives deleting and reinstalling the app.
@@ -33,7 +35,7 @@ class SecureTokenStore implements TokenStore {
 
 /// Creates lessons through the Easy Languages backend, which holds the model
 /// router's key. The app only ever holds its own revocable install token.
-class RemoteLessonGenerator implements LessonGenerator {
+class RemoteLessonGenerator implements LessonGenerator, AudioFetcher {
   RemoteLessonGenerator({
     required String baseUrl,
     required this.tokens,
@@ -129,6 +131,27 @@ class RemoteLessonGenerator implements LessonGenerator {
       return _quotaFrom(body);
     } on Object {
       throw _invalidResponse;
+    }
+  }
+
+  /// The server's Kokoro recording of [text], or null when it has none yet
+  /// (404), speech is off on the server, or anything went wrong: the app then
+  /// uses the device voice, so this never throws.
+  @override
+  Future<Uint8List?> fetchAudio(String text, {required bool slow}) async {
+    try {
+      final uri = Uri.parse('$baseUrl/v1/audio').replace(
+        queryParameters: {'text': text, 'speed': slow ? 'slow' : 'normal'},
+      );
+      final response = await _authorized(
+        (token) =>
+            http.Request('GET', uri)
+              ..headers['authorization'] = 'Bearer $token',
+      );
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
+      return response.bodyBytes;
+    } on Object {
+      return null;
     }
   }
 

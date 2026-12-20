@@ -1,6 +1,14 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_tts/flutter_tts.dart';
+
+/// Looks up the server's recording of a phrase. Returns null when there is
+/// none (not made yet, the server has speech off, or the network failed); the
+/// caller then speaks with the device voice instead.
+abstract interface class AudioFetcher {
+  Future<Uint8List?> fetchAudio(String text, {required bool slow});
+}
 
 abstract interface class SpeechService {
   Future<void> speak(String text, {required bool slow});

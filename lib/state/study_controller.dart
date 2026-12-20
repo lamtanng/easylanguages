@@ -9,6 +9,7 @@ import '../services/backend_client.dart';
 import '../services/image_service.dart';
 import '../services/lesson_generator.dart';
 import '../services/widget_service.dart';
+import '../services/server_speech.dart';
 import '../services/speech_service.dart';
 
 final repositoryProvider = Provider<StudyRepository>((ref) {
@@ -20,9 +21,8 @@ final repositoryProvider = Provider<StudyRepository>((ref) {
 final widgetServiceProvider = Provider<WidgetService>(
   (ref) => IosWidgetService(),
 );
-final speechServiceProvider = Provider<SpeechService>(
-  (ref) => DeviceSpeechService(),
-);
+/// Set to false to speak only with the device voice, even with a backend.
+const serverVoice = bool.fromEnvironment('SERVER_VOICE', defaultValue: true);
 
 final imageSourceProvider = Provider<ImageSourceService>(
   (ref) => SystemImageSourceService(),
@@ -44,6 +44,23 @@ final lessonGeneratorProvider = Provider<LessonGenerator>((ref) {
     tokens: ref.watch(tokenStoreProvider),
     client: client,
   );
+});
+
+/// With a backend, phrases are read in the server's Kokoro voice, and in the
+/// device voice when the server has no audio for them (or is off, or offline).
+final speechServiceProvider = Provider<SpeechService>((ref) {
+  final device = DeviceSpeechService();
+  final generator = ref.watch(lessonGeneratorProvider);
+  if (generator case final AudioFetcher fetcher when serverVoice) {
+    final player = AudioPlayersWavPlayer();
+    ref.onDispose(player.dispose);
+    return ServerSpeechService(
+      fetcher: fetcher,
+      player: player,
+      fallback: device,
+    );
+  }
+  return device;
 });
 
 class StudyState {
