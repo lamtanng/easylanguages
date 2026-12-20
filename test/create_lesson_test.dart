@@ -20,6 +20,7 @@ class Harness {
         repositoryProvider.overrideWithValue(StudyRepository(database)),
         widgetServiceProvider.overrideWithValue(widget),
         speechServiceProvider.overrideWithValue(speech),
+        voiceRecorderProvider.overrideWithValue(recorder),
         imageSourceProvider.overrideWithValue(source),
         imageStoreProvider.overrideWithValue(store),
         lessonGeneratorProvider.overrideWithValue(generator),
@@ -31,6 +32,7 @@ class Harness {
   late final ProviderContainer container;
   final widget = FakeWidgetService();
   final speech = FakeSpeechService();
+  final recorder = FakeVoiceRecorder();
   final source = FakeImageSource();
   final store = FakeImageStore();
   final generator = FakeLessonGenerator();
@@ -203,71 +205,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(h.generator.generateCalls, 1);
 
-    // The overview lists every object with the phrase to learn for it.
-    expect(find.text('Tìm thấy 3 đồ vật · 3 cụm'), findsOneWidget);
-    expect(find.text('at my desk'), findsOneWidget);
-    expect(find.text('use my laptop'), findsOneWidget);
-    await tester.tap(find.text('Bắt đầu học'));
+    // Let the missing test photo fail to load, as it does on a device.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await tester.pumpAndSettle();
-
-    // One phrase at a time, with a way to hear it.
-    expect(find.text('at my desk'), findsOneWidget);
-    await tester.tap(find.text('Nghe cụm'));
+    // The answer is the photo with a name on every object, nothing else.
+    expect(find.text('Chạm một từ để học'), findsOneWidget);
+    await tester.tap(find.text('desk'));
     await tester.pumpAndSettle();
-    expect(h.speech.spoken, 'at my desk');
-    await tester.tap(find.text('IPA ▾'));
-    await tester.pumpAndSettle();
-    expect(find.text('IPA ▾'), findsNothing);
-    await tester.tap(find.text('Cụm tiếp theo'));
-    await tester.pumpAndSettle();
-    expect(find.text('use my laptop'), findsOneWidget);
-    await tester.tap(find.text('Cụm tiếp theo'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Xem đoạn văn'));
-    await tester.pumpAndSettle();
-
-    // The paragraph is open and saving is one tap away.
-    expect(find.text('Lưu · 3'), findsOneWidget);
-    await tester.tap(find.text('Cụm từ'));
-    await tester.pumpAndSettle();
-
-    // The first object is already open: its phrases are on screen without a tap.
     expect(find.text('at my desk'), findsOneWidget);
     expect(find.text('work at a desk'), findsOneWidget);
-    expect(find.text('1 / 3'), findsOneWidget);
-    // The focus phrase says it is in the paragraph; the other one does not.
-    expect(
-      find.textContaining('Có trong đoạn văn', findRichText: true),
-      findsOneWidget,
-    );
-
-    // Swiping sideways opens the next object and its phrases replace these.
-    await tester.drag(find.byType(PageView), const Offset(-600, 0));
-    await tester.pumpAndSettle();
-    expect(find.text('use my laptop'), findsOneWidget);
-    expect(find.text('at my desk'), findsNothing);
-    expect(find.text('2 / 3'), findsOneWidget);
-
-    // The arrows do the same for anyone who cannot swipe.
-    await tester.tap(find.byTooltip('Đồ vật trước'));
-    await tester.pumpAndSettle();
-    expect(find.text('at my desk'), findsOneWidget);
-    await tester.tap(find.byTooltip('Đồ vật tiếp theo'));
-    await tester.pumpAndSettle();
-    expect(find.text('use my laptop'), findsOneWidget);
-    await tester.tap(find.byTooltip('Đồ vật trước'));
-    await tester.pumpAndSettle();
-
-    // Tapping a whole phrase card plays it, as the listen button does.
-    await tester.tap(find.text('work at a desk'));
-    await tester.pumpAndSettle();
-    expect(h.speech.spoken, 'work at a desk');
-    await tester.tap(find.byTooltip('Nghe cụm: at my desk'));
+    await tester.tap(find.byKey(const Key('hear-button')));
     await tester.pumpAndSettle();
     expect(h.speech.spoken, 'at my desk');
+    // The object's other phrase is one tap away, and heard the same way.
+    await tester.tap(find.text('work at a desk'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('hear-button')));
+    await tester.pumpAndSettle();
+    expect(h.speech.spoken, 'work at a desk');
+    await tester.tap(find.text('Bỏ qua'));
+    await tester.pumpAndSettle();
+    expect(find.text('use my laptop'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Lưu · 3'));
-    await tester.tap(find.text('Lưu · 3'));
+    // Saving is one tap away on the paragraph screen.
+    expect(find.text('Lưu · 3'), findsOneWidget);
+    await tester.tap(find.text('Đoạn văn'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lưu vào thư viện'));
     await tester.pumpAndSettle();
     expect(find.text('Đã lưu'), findsOneWidget);
 

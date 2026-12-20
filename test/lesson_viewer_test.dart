@@ -122,173 +122,178 @@ void main() {
   Finder tag(String word) =>
       find.descendant(of: find.byType(PointLabels), matching: find.text(word));
 
-  double sheetHeight(WidgetTester tester) =>
-      tester.getSize(find.byKey(const Key('lesson-sheet'))).height;
+  final sheet = find.byKey(const Key('lesson-sheet'));
 
-  testWidgets('opens on the first object with both of its phrases', (
+  final three = [('desk', 0.3, 0.3), ('lamp', 0.6, 0.4), ('cup', 0.5, 0.7)];
+
+  testWidgets('opens on the photo alone: a name on every object, no sheet', (
     tester,
   ) async {
     final photo = await makePhoto(tester, 400, 500);
-    await pumpViewer(
-      tester,
-      lessonOf(photo, [
-        ('desk', 0.3, 0.3),
-        ('lamp', 0.6, 0.4),
-        ('cup', 0.5, 0.7),
-      ]),
-    );
-    expect(find.text('use the desk'), findsOneWidget);
-    expect(find.text('move the desk'), findsOneWidget);
-    expect(find.text('1 / 3'), findsOneWidget);
-    // Every object has its tag on the photo.
+    await pumpViewer(tester, lessonOf(photo, three));
+    expect(sheet, findsNothing);
+    expect(find.text('Chạm một từ để học'), findsOneWidget);
     for (final word in ['desk', 'lamp', 'cup']) {
       expect(tag(word), findsOneWidget);
     }
+    // Nothing forces an order: no start button, no progress.
+    expect(find.text('Bắt đầu học'), findsNothing);
   });
 
-  testWidgets('tapping a tag on the photo opens that object', (tester) async {
+  testWidgets('tapping a name opens its phrase with the three buttons', (
+    tester,
+  ) async {
     final photo = await makePhoto(tester, 400, 500);
-    await pumpViewer(
-      tester,
-      lessonOf(photo, [
-        ('desk', 0.3, 0.3),
-        ('lamp', 0.6, 0.4),
-        ('cup', 0.5, 0.7),
-      ]),
-    );
+    await pumpViewer(tester, lessonOf(photo, three));
     await tester.tap(tag('cup'));
     await tester.pumpAndSettle();
+    expect(sheet, findsOneWidget);
     expect(find.text('use the cup'), findsOneWidget);
-    expect(find.text('use the desk'), findsNothing);
-    expect(find.text('3 / 3'), findsOneWidget);
+    expect(find.text('/use the cup/'), findsOneWidget);
+    expect(find.text('dùng cup'), findsOneWidget);
+    expect(find.text('Nghe mẫu'), findsOneWidget);
+    expect(find.text('Nói'), findsOneWidget);
+    expect(find.text('Bỏ qua'), findsOneWidget);
+    expect(find.text('Chạm một từ để học'), findsNothing);
+    // The other phrase of the object is one tap away.
+    await tester.tap(find.text('move the cup'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sheet-phrase')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('sheet-phrase'))).data,
+      'move the cup',
+    );
   });
 
-  testWidgets('swiping moves between objects and the photo follows', (
+  testWidgets(
+    'another name switches object; the same name or the handle closes',
+    (tester) async {
+      final photo = await makePhoto(tester, 400, 500);
+      await pumpViewer(tester, lessonOf(photo, three));
+      await tester.tap(tag('desk'));
+      await tester.pumpAndSettle();
+      await tester.tap(tag('lamp'));
+      await tester.pumpAndSettle();
+      expect(find.text('use the lamp'), findsOneWidget);
+      expect(find.text('use the desk'), findsNothing);
+      await tester.tap(tag('lamp'));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      await tester.tap(tag('desk'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sheet-handle')));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+    },
+  );
+
+  testWidgets('skip goes to the next object and closes after the last', (
     tester,
   ) async {
     final photo = await makePhoto(tester, 400, 500);
-    await pumpViewer(
-      tester,
-      lessonOf(photo, [
-        ('desk', 0.3, 0.3),
-        ('lamp', 0.6, 0.4),
-        ('cup', 0.5, 0.7),
-      ]),
-    );
-    await tester.drag(find.byType(PageView), const Offset(-600, 0));
+    await pumpViewer(tester, lessonOf(photo, three));
+    await tester.tap(tag('desk'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bỏ qua'));
     await tester.pumpAndSettle();
     expect(find.text('use the lamp'), findsOneWidget);
-    expect(find.text('2 / 3'), findsOneWidget);
-    // The chosen tag is the one that stays when only it is shown.
-    await tester.tap(find.byTooltip('Nhãn: tất cả'));
+    await tester.tap(find.text('Bỏ qua'));
     await tester.pumpAndSettle();
-    expect(tag('lamp'), findsOneWidget);
-    expect(tag('desk'), findsNothing);
-    await tester.drag(find.byType(PageView), const Offset(600, 0));
+    expect(find.text('use the cup'), findsOneWidget);
+    await tester.tap(find.text('Bỏ qua'));
     await tester.pumpAndSettle();
-    expect(tag('desk'), findsOneWidget);
-    expect(tag('lamp'), findsNothing);
-    // At the first object the previous arrow does nothing; the next one works.
-    await tester.tap(find.byTooltip('Đồ vật trước'));
-    await tester.pumpAndSettle();
-    expect(find.text('1 / 3'), findsOneWidget);
-    await tester.tap(find.byTooltip('Đồ vật tiếp theo'));
-    await tester.pumpAndSettle();
-    expect(find.text('2 / 3'), findsOneWidget);
+    expect(sheet, findsNothing);
   });
 
-  testWidgets('the tag button goes all tags, chosen only, none', (
+  testWidgets('hear plays the phrase in the model voice', (tester) async {
+    final photo = await makePhoto(tester, 400, 500);
+    await pumpViewer(tester, lessonOf(photo, three));
+    await tester.tap(tag('desk'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('hear-button')));
+    await tester.pumpAndSettle();
+    expect(h.speech.spoken, 'use the desk');
+  });
+
+  testWidgets('say records, stops, then offers both voices and Next', (
     tester,
   ) async {
     final photo = await makePhoto(tester, 400, 500);
-    await pumpViewer(
-      tester,
-      lessonOf(photo, [
-        ('desk', 0.3, 0.3),
-        ('lamp', 0.6, 0.4),
-        ('cup', 0.5, 0.7),
-      ]),
-    );
-    expect(tag('lamp'), findsOneWidget);
-    await tester.tap(find.byTooltip('Nhãn: tất cả'));
+    await pumpViewer(tester, lessonOf(photo, three));
+    await tester.tap(tag('desk'));
     await tester.pumpAndSettle();
-    expect(tag('desk'), findsOneWidget);
-    expect(tag('lamp'), findsNothing);
-    await tester.tap(find.byTooltip('Nhãn: đang chọn'));
+    await tester.tap(find.byKey(const Key('mic-button')));
     await tester.pumpAndSettle();
-    expect(tag('desk'), findsNothing);
-    await tester.tap(find.byTooltip('Nhãn: ẩn'));
+    expect(h.recorder.recording, isTrue);
+    expect(find.text('Dừng'), findsOneWidget);
+    // Skipping or hearing the model is off while recording.
+    await tester.tap(find.text('Bỏ qua'));
     await tester.pumpAndSettle();
-    expect(tag('lamp'), findsOneWidget);
+    expect(find.text('use the desk'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('mic-button')));
+    await tester.pumpAndSettle();
+    expect(h.recorder.recording, isFalse);
+    expect(find.text('Nói lại'), findsOneWidget);
+    expect(find.text('Tiếp'), findsOneWidget);
+    await tester.tap(find.text('Giọng của bạn'));
+    await tester.pumpAndSettle();
+    expect(h.recorder.played, 'my_voice.m4a');
+    await tester.tap(find.text('Tiếp'));
+    await tester.pumpAndSettle();
+    // The next object starts clean.
+    expect(find.text('use the lamp'), findsOneWidget);
+    expect(find.text('Nói'), findsOneWidget);
+    expect(find.text('Giọng của bạn'), findsNothing);
   });
 
-  testWidgets('with more than five objects only the chosen tag shows', (
+  testWidgets('a refused microphone says how to allow it', (tester) async {
+    h.recorder.allowed = false;
+    final photo = await makePhoto(tester, 400, 500);
+    await pumpViewer(tester, lessonOf(photo, three));
+    await tester.tap(tag('desk'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('mic-button')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('cho phép dùng micro'), findsOneWidget);
+    expect(find.text('Nói'), findsOneWidget);
+  });
+
+  testWidgets('the paragraph is its own screen and a bold phrase goes back', (
     tester,
   ) async {
     final photo = await makePhoto(tester, 400, 500);
-    await pumpViewer(
-      tester,
-      lessonOf(photo, [
-        for (var i = 0; i < 7; i++)
-          ('thing$i', 0.1 + i * 0.12, 0.2 + (i % 3) * 0.1),
-      ]),
-    );
-    expect(tag('thing0'), findsOneWidget);
-    expect(tag('thing3'), findsNothing);
-  });
-
-  testWidgets('the paragraph tab opens the object of a tapped phrase', (
-    tester,
-  ) async {
-    final photo = await makePhoto(tester, 400, 500);
-    await pumpViewer(
-      tester,
-      lessonOf(photo, [
-        ('desk', 0.3, 0.3),
-        ('lamp', 0.6, 0.4),
-        ('cup', 0.5, 0.7),
-      ]),
-    );
-    final peek = sheetHeight(tester);
+    await pumpViewer(tester, lessonOf(photo, three));
     await tester.tap(find.text('Đoạn văn'));
     await tester.pumpAndSettle();
-    // The sheet grows to give the text room, and the photo steps back.
-    expect(sheetHeight(tester), greaterThan(peek + 100));
+    expect(find.text('Đoạn văn của bạn'), findsOneWidget);
     expect(
       find.textContaining('I use the lamp', findRichText: true),
       findsOneWidget,
     );
+    // Bilingual and Vietnamese views.
+    await tester.tap(find.text('Song ngữ'));
+    await tester.pumpAndSettle();
+    expect(find.text('/aɪ/'), findsOneWidget);
+    await tester.tap(find.text('Tiếng Việt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tôi dùng các đồ vật.'), findsOneWidget);
+    await tester.tap(find.text('Tiếng Anh'));
+    await tester.pumpAndSettle();
+    // Listening to all of it speaks the whole paragraph.
+    await tester.tap(find.byKey(const Key('listen-paragraph')));
+    await tester.pumpAndSettle();
+    expect(h.speech.spoken, startsWith('I use the desk'));
+    // Tapping a marked phrase returns to the photo, at that object.
     await tester.tapOnText(find.textRange.ofSubstring('use the lamp'));
     await tester.pumpAndSettle();
-    // Back on the phrases, at the lamp.
-    expect(sheetHeight(tester), peek);
-    expect(find.text('2 / 3'), findsOneWidget);
-    expect(find.text('move the lamp'), findsOneWidget);
-  });
-
-  testWidgets('the handle opens and closes the sheet', (tester) async {
-    final photo = await makePhoto(tester, 400, 500);
-    await pumpViewer(
-      tester,
-      lessonOf(photo, [('desk', 0.3, 0.3), ('lamp', 0.6, 0.4)]),
-    );
-    final peek = sheetHeight(tester);
-    await tester.drag(
-      find.byKey(const Key('sheet-handle')),
-      const Offset(0, -500),
-    );
+    expect(find.text('Đoạn văn của bạn'), findsNothing);
+    expect(find.text('use the lamp'), findsOneWidget);
+    // And the back arrow closes the paragraph without opening anything.
+    await tester.tap(find.text('Đoạn văn'));
     await tester.pumpAndSettle();
-    final open = sheetHeight(tester);
-    expect(open, greaterThan(peek + 100));
-    await tester.drag(
-      find.byKey(const Key('sheet-handle')),
-      const Offset(0, 500),
-    );
+    await tester.tap(find.byTooltip('Quay lại ảnh'));
     await tester.pumpAndSettle();
-    expect(sheetHeight(tester), peek);
-    await tester.tap(find.byKey(const Key('sheet-handle')));
-    await tester.pumpAndSettle();
-    expect(sheetHeight(tester), open);
+    expect(find.text('Đoạn văn của bạn'), findsNothing);
   });
 
   testWidgets('the photo moves up when the sheet would cover the chosen dot', (
@@ -302,36 +307,42 @@ void main() {
     double photoTop() =>
         tester.widget<AnimatedPositioned>(find.byType(AnimatedPositioned)).top!;
     final before = photoTop();
-    await tester.tap(find.byTooltip('Đồ vật tiếp theo'));
+    await tester.tap(tag('desk'));
     await tester.pumpAndSettle();
-    expect(photoTop(), lessThan(before - 20));
-    // And back down for an object that is not covered.
-    await tester.tap(find.byTooltip('Đồ vật trước'));
+    final withSheet = photoTop();
+    // The rug is low in the photo, under the sheet: Skip brings it into view.
+    await tester.tap(find.text('Bỏ qua'));
+    await tester.pumpAndSettle();
+    expect(photoTop(), lessThan(withSheet - 20));
+    // Closed, the photo is centred again.
+    await tester.tap(find.byKey(const Key('sheet-handle')));
     await tester.pumpAndSettle();
     expect(photoTop(), before);
   });
 
   testWidgets('a saved lesson is read only', (tester) async {
     final photo = await makePhoto(tester, 400, 500);
-    await pumpViewer(
-      tester,
-      lessonOf(photo, [('desk', 0.3, 0.3), ('lamp', 0.6, 0.4)]),
-    );
-    expect(find.byType(Checkbox), findsNothing);
-    expect(find.text('Bỏ đồ vật này'), findsNothing);
+    await pumpViewer(tester, lessonOf(photo, [('desk', 0.3, 0.3)]));
+    await tester.tap(tag('desk'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Bỏ đồ vật này'), findsNothing);
     expect(find.textContaining('Lưu'), findsNothing);
     expect(find.byTooltip('Chọn ảnh khác'), findsNothing);
   });
 
-  testWidgets('a lesson with a missing photo still shows its phrases', (
+  testWidgets('a lesson with a missing photo still shows its names', (
     tester,
   ) async {
     await pumpViewer(
       tester,
       lessonOf('/no/such/photo.jpg', [('desk', 0.3, 0.3), ('lamp', 0.6, 0.4)]),
     );
-    expect(find.text('use the desk'), findsOneWidget);
-    await tester.tap(find.byTooltip('Đồ vật tiếp theo'));
+    // Let the missing photo fail to load, as it does on a device.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 500)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(tag('lamp'));
     await tester.pumpAndSettle();
     expect(find.text('use the lamp'), findsOneWidget);
   });
@@ -352,26 +363,19 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('shutter')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Bắt đầu học'));
-    await tester.pumpAndSettle();
-    for (var i = 0; i < 2; i++) {
-      await tester.tap(find.text('Cụm tiếp theo'));
-      await tester.pumpAndSettle();
-    }
-    await tester.tap(find.text('Xem đoạn văn'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cụm từ'));
+    // Let the missing test photo fail to load, as it does on a device.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 500)),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Lưu · 3'), findsOneWidget);
-    expect(find.text('1 / 3'), findsOneWidget);
 
-    // The button sits below the phrases: scroll the page to it.
-    await tester.drag(find.text('at my desk'), const Offset(0, -300));
+    await tester.tap(tag('desk'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Bỏ đồ vật này'));
+    await tester.tap(find.byTooltip('Bỏ đồ vật này'));
     await tester.pumpAndSettle();
     // Two objects left, the paragraph no longer matches: rebuilding comes first.
-    expect(find.text('1 / 2'), findsOneWidget);
+    expect(sheet, findsNothing);
     expect(find.text('Tạo lại'), findsOneWidget);
     expect(find.textContaining('Lưu ·'), findsNothing);
 
@@ -379,6 +383,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Tạo lại'), findsNothing);
     expect(find.textContaining('Lưu ·'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('saving from the paragraph screen shows the way on', (
+    tester,
+  ) async {
+    phone(tester);
+    await tester.runAsync(() => h.container.read(studyProvider.future));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: h.container,
+        child: const EasyLanguagesApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tạo bài từ ảnh'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shutter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Đoạn văn'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lưu vào thư viện'));
+    await tester.pumpAndSettle();
+    expect(find.text('Đã lưu'), findsOneWidget);
+    expect(find.text('Xem trong thư viện'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

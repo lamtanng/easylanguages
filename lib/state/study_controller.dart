@@ -11,6 +11,7 @@ import '../services/lesson_generator.dart';
 import '../services/widget_service.dart';
 import '../services/server_speech.dart';
 import '../services/speech_service.dart';
+import '../services/voice_recorder.dart';
 
 final repositoryProvider = Provider<StudyRepository>((ref) {
   final database = StudyDatabase.onDevice();
@@ -45,6 +46,13 @@ final lessonGeneratorProvider = Provider<LessonGenerator>((ref) {
     tokens: ref.watch(tokenStoreProvider),
     client: client,
   );
+});
+
+/// Records the learner's voice for the speak button.
+final voiceRecorderProvider = Provider<VoiceRecorder>((ref) {
+  final recorder = DeviceVoiceRecorder();
+  ref.onDispose(recorder.dispose);
+  return recorder;
 });
 
 /// With a backend, phrases are read in the server's Kokoro voice, and in the

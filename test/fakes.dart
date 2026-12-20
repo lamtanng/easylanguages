@@ -6,6 +6,7 @@ import 'package:easy_languages/services/lesson_generator.dart';
 import 'package:easy_languages/domain/phrase.dart';
 import 'package:easy_languages/services/widget_service.dart';
 import 'package:easy_languages/services/speech_service.dart';
+import 'package:easy_languages/services/voice_recorder.dart';
 
 class FakeWidgetService implements WidgetService {
   bool fail = false;
@@ -33,6 +34,37 @@ class FakeSpeechService implements SpeechService {
 
   @override
   Future<void> stop() async {}
+}
+
+/// A recorder that needs no microphone: [allowed] decides the permission.
+class FakeVoiceRecorder implements VoiceRecorder {
+  bool allowed = true;
+  bool recording = false;
+  String? played;
+  @override
+  Future<bool> start() async {
+    if (!allowed) return false;
+    recording = true;
+    return true;
+  }
+
+  @override
+  Future<String?> stop() async {
+    if (!recording) return null;
+    recording = false;
+    return 'my_voice.m4a';
+  }
+
+  @override
+  Future<void> play(String path) async {
+    played = path;
+  }
+
+  @override
+  Future<void> stopPlayback() async {}
+
+  @override
+  Future<void> dispose() async {}
 }
 
 class FakeImageSource implements ImageSourceService {
