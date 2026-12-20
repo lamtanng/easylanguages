@@ -331,6 +331,14 @@ class _ArrowPainter extends CustomPainter {
             ..strokeCap = StrokeCap.round,
         );
       }
+      // A soft halo on dots that are not chosen says they can be tapped.
+      if (!active) {
+        canvas.drawCircle(
+          to,
+          kDotRadius + 5,
+          Paint()..color = Colors.white.withValues(alpha: 0.35),
+        );
+      }
       canvas.drawCircle(
         to,
         active ? kDotRadius + 1.5 : kDotRadius,

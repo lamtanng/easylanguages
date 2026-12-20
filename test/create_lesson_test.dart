@@ -231,6 +231,8 @@ void main() {
 
     // Saving is one tap away on the paragraph screen.
     expect(find.text('Lưu · 3'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sheet-handle')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Đoạn văn'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Lưu vào thư viện'));

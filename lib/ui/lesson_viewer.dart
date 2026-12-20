@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -313,6 +314,11 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
             color: _stageBackground,
             child: Stack(
               children: [
+                // The photo again, dimmed and blurred, behind the sharp one: the
+                // bands above and below it are not empty black.
+                Positioned.fill(
+                  child: _Backdrop(path: widget.lesson.imagePath),
+                ),
                 if (rect != null)
                   AnimatedPositioned(
                     duration: const Duration(milliseconds: 280),
@@ -384,17 +390,6 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
                                     action,
                                     const SizedBox(width: 8),
                                   ],
-                                  _ParagraphButton(
-                                    onTap: () {
-                                      _prefetch([
-                                        widget.lesson.paragraph.english,
-                                      ]);
-                                      setState(() {
-                                        _resetSelection();
-                                        _paragraph = true;
-                                      });
-                                    },
-                                  ),
                                   if (showSave) ...[
                                     const SizedBox(width: 8),
                                     _SavePill(
@@ -434,8 +429,23 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
                   Positioned(
                     left: 16,
                     right: 16,
-                    bottom: pad.bottom + 28,
-                    child: const IgnorePointer(child: _Hint()),
+                    bottom: pad.bottom + 20,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const IgnorePointer(child: _Hint()),
+                        const SizedBox(height: 14),
+                        _ParagraphButton(
+                          onTap: () {
+                            _prefetch([widget.lesson.paragraph.english]);
+                            setState(() {
+                              _resetSelection();
+                              _paragraph = true;
+                            });
+                          },
+                        ),
+                      ],
+                    ),
                   ),
                 if (_objects.isEmpty)
                   Positioned(
@@ -551,6 +561,34 @@ class _Stage extends StatelessWidget {
   );
 }
 
+/// The photo again, dimmed and blurred, to fill the screen behind the sharp one.
+class _Backdrop extends StatelessWidget {
+  const _Backdrop({required this.path});
+  final String path;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        ImageFiltered(
+          imageFilter: ui.ImageFilter.blur(
+            sigmaX: 24,
+            sigmaY: 24,
+            tileMode: TileMode.clamp,
+          ),
+          child: Image.file(
+            File(path),
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          ),
+        ),
+        const ColoredBox(color: Color(0xB30E1511)),
+      ],
+    ),
+  );
+}
+
 /// The only instruction on the photo.
 class _Hint extends StatelessWidget {
   const _Hint();
@@ -559,10 +597,10 @@ class _Hint extends StatelessWidget {
   Widget build(BuildContext context) => const Center(
     child: DecoratedBox(
       decoration: BoxDecoration(
-        color: Color(0xA80E1511),
+        color: Color(0xD90E1511),
         borderRadius: BorderRadius.all(Radius.circular(22)),
         border: Border.fromBorderSide(
-          BorderSide(color: Color(0x59FFFFFF), width: 1.5),
+          BorderSide(color: Color(0x99FFFFFF), width: 1.5),
         ),
       ),
       child: Padding(
@@ -571,8 +609,8 @@ class _Hint extends StatelessWidget {
           'Chạm một từ để học',
           style: TextStyle(
             color: Colors.white,
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
@@ -580,21 +618,28 @@ class _Hint extends StatelessWidget {
   );
 }
 
+/// The way to the paragraph: the one big button on the photo, at the bottom
+/// where a thumb reaches.
 class _ParagraphButton extends StatelessWidget {
   const _ParagraphButton({required this.onTap});
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => TextButton.icon(
-    onPressed: onTap,
-    icon: const Icon(Icons.article_outlined, size: 20),
-    label: const Text('Đoạn văn'),
-    style: TextButton.styleFrom(
-      backgroundColor: const Color(0xA80E1511),
-      foregroundColor: Colors.white,
-      fixedSize: const Size.fromHeight(44),
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 360),
+    child: SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        onPressed: onTap,
+        icon: const Icon(Icons.article_outlined),
+        label: const Text('Đoạn văn'),
+        style: FilledButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: _ink,
+          fixedSize: const Size.fromHeight(52),
+          textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+        ),
+      ),
     ),
   );
 }

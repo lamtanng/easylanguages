@@ -320,6 +320,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Đoạn văn của bạn'), findsNothing);
     expect(find.text('use the lamp'), findsOneWidget);
+    // The way to the paragraph is only on the bare photo, not over the sheet.
+    expect(find.text('Đoạn văn'), findsNothing);
+    await tester.tap(find.byKey(const Key('sheet-handle')));
+    await tester.pumpAndSettle();
     // And the back arrow closes the paragraph without opening anything.
     await tester.tap(find.text('Đoạn văn'));
     await tester.pumpAndSettle();
