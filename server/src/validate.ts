@@ -67,8 +67,9 @@ const MIN_POINT_DISTANCE = 0.05;
  * preposition, so it teaches little. Prompts steer away from these; this is how
  * tests and the model comparison count them.
  */
-const FILLER_PHRASE =
-  /^(a|an|the|my) (big|small|large|little|new|old|nice|beautiful|good|great|tall|long|wide|short|heavy|light|green|red|blue|black|white|yellow|brown|grey|gray|wooden|round|soft|hard|clean|dirty|empty|full|pretty|cute|lovely|tiny|huge) [a-z]+$/i;
+const ADJECTIVES =
+  'big|small|large|little|new|old|nice|beautiful|good|great|tall|long|wide|short|heavy|light|green|red|blue|black|white|yellow|brown|grey|gray|wooden|round|soft|hard|clean|dirty|empty|full|pretty|cute|lovely|tiny|huge';
+const FILLER_PHRASE = new RegExp(`^(a|an|the|my) (${ADJECTIVES}) [a-z]+$`, 'i');
 
 export function isFillerPhrase(phrase: string): boolean {
   return FILLER_PHRASE.test(phrase.trim());
@@ -79,10 +80,18 @@ const PLACES =
 /** "a book on the table": a noun placed somewhere. True but trivial, and boring when every phrase has this shape. */
 const FORMULAIC_PLACE = new RegExp(`^(a|an|the|my) [a-z]+ (${PLACES}) (the|a|an|my) [a-z]+$`, 'i');
 
-export type PhraseIssue = 'filler' | 'formulaic' | 'bare-place' | 'off-topic' | 'length';
+export type PhraseIssue =
+  | 'filler'
+  | 'formulaic'
+  | 'bare-place'
+  | 'place-adjective'
+  | 'off-topic'
+  | 'length';
 
 /** A preposition and a noun with nothing else: "behind the tree", "inside the bag". */
 const BARE_PLACE = new RegExp(`^(${PLACES}) (the|a|an|my) [a-z]+$`, 'i');
+/** A preposition, an article, a describing word and a noun ("in a black shirt"): a scene description. */
+const PLACE_ADJECTIVE = new RegExp(`^(${PLACES}) (the|a|an|my) (${ADJECTIVES}) [a-z]+$`, 'i');
 /** Fixed expressions that are worth learning as they are. */
 const FIXED_PLACE =
   /^(at|in|by|on) (the|a|my) (table|desk|window|door|kitchen|park|garden|corner|bed|office|station|shop|floor|wall|street|bus|train)$/i;
@@ -93,6 +102,7 @@ const FIXED_PLACE =
  *  - filler: adjective + noun ("a big bag")
  *  - formulaic: the noun-on-the-place shape ("a book on the table")
  *  - bare-place: preposition + noun ("behind the tree") unless a fixed expression ("at the table")
+ *  - place-adjective: preposition + adjective + noun ("in a black shirt")
  *  - off-topic: the phrase does not contain the object's word
  *  - length: fewer than 2 or more than 5 words
  */
@@ -102,6 +112,7 @@ export function phraseIssues(phrase: string, word: string): PhraseIssue[] {
   if (isFillerPhrase(text)) issues.push('filler');
   if (FORMULAIC_PLACE.test(text)) issues.push('formulaic');
   if (BARE_PLACE.test(text) && !FIXED_PLACE.test(text)) issues.push('bare-place');
+  if (PLACE_ADJECTIVE.test(text)) issues.push('place-adjective');
   const w = word.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, (c) => '\\' + c);
   const stem = w.endsWith('y') ? `(${w}|${w.slice(0, -1)}ies)` : `${w}(s|es)?`;
   if (!new RegExp(`\\b${stem}\\b`).test(text)) issues.push('off-topic');
@@ -199,6 +210,10 @@ export function normalizeSentences(paragraph: ModelParagraph): Sentence[] {
 const paragraphText = (sentences: Sentence[]): string =>
   sentences.map((s) => s.english).join(' ').toLowerCase();
 
+/** Start of the problem raised for a phrase that teaches little. Soft: it asks for a repair but never fails a lesson. */
+export const QUALITY_PROBLEM = 'Weak phrase';
+const WEAK_ISSUES: PhraseIssue[] = ['filler', 'formulaic', 'bare-place', 'place-adjective'];
+
 /** Start of the problem raised when a paragraph misses a focus phrase. */
 export const FOCUS_PHRASE_PROBLEM = 'The paragraph must contain the focus phrase';
 
@@ -279,6 +294,12 @@ export function lessonProblems(
         problems.push(`Phrase "${p.id}" needs english, meaning and ipa.`);
       }
       if (p.focus) focus.push(p.english);
+      const weak = phraseIssues(p.english, o.word).filter((i) => WEAK_ISSUES.includes(i));
+      if (weak.length > 0) {
+        problems.push(
+          `${QUALITY_PROBLEM} "${p.english}" (${weak.join(', ')}): use a verb phrase people really say with the ${o.word}, not a place or a description.`,
+        );
+      }
     }
   }
   problems.push(...paragraphProblems(lesson.paragraph.sentences, focus));

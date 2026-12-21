@@ -31,6 +31,7 @@ import {
   coerceLesson,
   coerceParagraph,
   FOCUS_PHRASE_PROBLEM,
+  QUALITY_PROBLEM,
   lessonProblems,
   normalize,
   normalizeSentences,
@@ -116,7 +117,10 @@ export class LessonService {
           // The photo part is fine but the paragraph keeps missing a focus
           // phrase: write only the paragraph again (text only, cheap).
           salvage: async (draft, problems) => {
-            if (!problems.every((p) => p.startsWith(FOCUS_PHRASE_PROBLEM))) return null;
+            const soft = (p: string) => p.startsWith(QUALITY_PROBLEM);
+            if (!problems.every((p) => soft(p) || p.startsWith(FOCUS_PHRASE_PROBLEM))) return null;
+            // Only weak phrases left: the lesson is usable as it is.
+            if (problems.every(soft)) return draft;
             const objects = draft.objects.map((o) => ({
               word: o.word,
               focusPhrase: o.phrases.find((p) => p.focus)?.english ?? "",

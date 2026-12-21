@@ -68,7 +68,7 @@ for (const model of models) {
     }
     const dataUrl = `data:${prepared.mime};base64,${prepared.data.toString('base64')}`;
     const started = Date.now();
-    const row: Row = { model, file, status: '', ms: 0, hits: 0, scored: 0, objects: '', count: 0, issues: { filler: 0, formulaic: 0, 'bare-place': 0, 'off-topic': 0, length: 0 }, detail: '', problems: [] };
+    const row: Row = { model, file, status: '', ms: 0, hits: 0, scored: 0, objects: '', count: 0, issues: { filler: 0, formulaic: 0, 'bare-place': 0, 'place-adjective': 0, 'off-topic': 0, length: 0 }, detail: '', problems: [] };
     try {
       const answer = await router.complete({
         model,

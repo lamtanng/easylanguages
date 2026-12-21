@@ -605,3 +605,29 @@ describe('POST /v1/lessons/paragraph', () => {
     expect((await h.postParagraph(token, { requestId: 'request-0009', objects: [] })).status).toBe(400);
   });
 });
+
+describe('weak phrases', () => {
+  const weak = () => {
+    const lesson = structuredClone(sampleModelLesson);
+    lesson.objects[1]!.phrases[1]!.english = 'on the laptop';
+    return lesson;
+  };
+
+  it('uses the repaired phrase when the repair fixes it', async () => {
+    const h = makeHarness([weak(), sampleModelLesson]);
+    const token = await h.install();
+    const res = await h.postLesson(token, 'request-0001');
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(h.router.calls[1]!.messages)).toContain('on the laptop');
+    expect(JSON.stringify((await json(res)).lesson)).not.toContain('on the laptop');
+  });
+
+  it('accepts the lesson when the weak phrase is still there after the repair', async () => {
+    const h = makeHarness([weak()]);
+    const token = await h.install();
+    const res = await h.postLesson(token, 'request-0001');
+    expect(res.status).toBe(200);
+    expect(h.router.calls).toHaveLength(2);
+    expect(h.service.quota(h.store.authenticate(token)!).used).toBe(1);
+  });
+});

@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { ModelLesson } from '../src/schema.js';
 import {
+  QUALITY_PROBLEM,
   lessonProblems,
   normalize,
   paragraphProblems,
+  phraseIssues,
   pointToBox,
   slugify,
   toFractionPoint,
@@ -170,5 +172,24 @@ describe('scene', () => {
     const model = clone();
     model.scene = { english: ' ', vietnamese: '' };
     expect('scene' in normalize(model, 5)).toBe(false);
+  });
+});
+
+describe('weak phrases', () => {
+  it('phraseIssues flags a place + adjective + noun scene phrase', () => {
+    expect(phraseIssues('in a black shirt', 'shirt')).toEqual(['place-adjective']);
+    expect(phraseIssues('on the laptop', 'laptop')).toEqual(['bare-place']);
+    for (const ok of ['at the table', 'by the window', 'put on a shirt']) {
+      expect(phraseIssues(ok, ok.split(' ').pop()!), ok).toEqual([]);
+    }
+  });
+
+  it('lessonProblems reports weak phrases as quality problems', () => {
+    const model = clone();
+    model.objects[1]!.phrases[1]!.english = 'on the laptop';
+    const problems = lessonProblems(normalize(model, 5), 5);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(new RegExp(`^${QUALITY_PROBLEM}`));
+    expect(problems[0]).toContain('on the laptop');
   });
 });
