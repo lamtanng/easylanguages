@@ -54,8 +54,8 @@ Mọi endpoint `/v1/*` trả `Cache-Control: no-store`. Lỗi luôn có dạng `
 |---|---|
 | `POST /v1/installs` | Đăng ký bản cài. Trả `installId`, `token`, `quota`. App lưu `token` trong Keychain |
 | `GET /v1/quota` | `limit`, `used`, `remaining`, `resetsAt` (ISO), `timezone` |
-| `POST /v1/lessons` | `multipart/form-data`: `requestId` (8–64 ký tự `A-Za-z0-9_-`), `image` (JPEG/PNG). Trả `{requestId, lesson: {objects, paragraph}, quota}` |
-| `POST /v1/lessons/paragraph` | JSON `{requestId, objects: [{word, focusPhrase}]}` (1–5 vật). Chỉ gửi chữ, trả `{paragraph, quota}`. Không tốn lượt bài |
+| `POST /v1/lessons` | `multipart/form-data`: `requestId` (8–64 ký tự `A-Za-z0-9_-`), `image` (JPEG/PNG). Trả `{requestId, lesson: {scene?, objects, paragraph}, quota}`. `scene` = `{english, vietnamese}`, cảnh của ảnh (tùy chọn; có thể dùng làm tên bài)` |
+| `POST /v1/lessons/paragraph` | JSON `{requestId, objects: [{word, focusPhrase}], scene?: {english, vietnamese}}` (1–5 vật; `scene` tùy chọn, tối đa 80 ký tự mỗi trường, để đoạn văn bám đúng cảnh). Chỉ gửi chữ, trả `{paragraph, quota}`. Không tốn lượt bài |
 | `GET /v1/audio/:key` | Chỉ có khi `TTS_ENABLED=true`. Trả file MP3 mono 48 kbps (`audio/mpeg`, nhỏ hơn WAV khoảng 10 lần) của một cụm/câu, cần token. `404` nếu chưa sinh xong hoặc không có (app dùng giọng thiết bị) |
 | `GET /healthz` | Kiểm tra sống |
 
