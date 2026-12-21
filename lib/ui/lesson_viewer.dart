@@ -74,6 +74,9 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
   _Mic _mic = _Mic.idle;
   String? _myVoice;
   Size? _imageSize;
+
+  /// Pinch, drag and zoom of the photo; back to normal when a word opens.
+  final TransformationController _zoom = TransformationController();
   ImageStream? _stream;
   late final ImageStreamListener _listener = ImageStreamListener(
     (info, _) {
@@ -140,6 +143,7 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
 
   @override
   void dispose() {
+    _zoom.dispose();
     _stream?.removeListener(_listener);
     _silence(speech: false);
     super.dispose();
@@ -216,6 +220,7 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
       final same = id == _selectedId;
       _resetSelection();
       if (!same) _selectedId = id;
+      _zoom.value = Matrix4.identity();
     });
   }
 
@@ -320,18 +325,47 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
                   child: _Backdrop(path: widget.lesson.imagePath),
                 ),
                 if (rect != null)
-                  AnimatedPositioned(
-                    duration: const Duration(milliseconds: 280),
-                    curve: Curves.easeOutCubic,
-                    left: rect.left,
-                    top: rect.top,
-                    width: rect.width,
-                    height: rect.height,
-                    child: _Stage(
-                      path: widget.lesson.imagePath,
-                      objects: _objects,
-                      selectedId: _selectedId,
-                      onSelect: _select,
+                  Positioned.fill(
+                    child: InteractiveViewer(
+                      key: const Key('photo-zoom'),
+                      transformationController: _zoom,
+                      minScale: 1,
+                      maxScale: 5,
+                      child: SizedBox(
+                        width: view.width,
+                        height: view.height,
+                        child: Stack(
+                          children: [
+                            // A tap on the bare photo or the dark bands closes
+                            // the open word.
+                            Positioned.fill(
+                              child: GestureDetector(
+                                key: const Key('photo-background'),
+                                behavior: HitTestBehavior.opaque,
+                                onTap: selected == null ? null : _close,
+                              ),
+                            ),
+                            AnimatedPositioned(
+                              duration: const Duration(milliseconds: 280),
+                              curve: Curves.easeOutCubic,
+                              left: rect.left,
+                              top: rect.top,
+                              width: rect.width,
+                              height: rect.height,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: selected == null ? null : _close,
+                                child: _Stage(
+                                  path: widget.lesson.imagePath,
+                                  objects: _objects,
+                                  selectedId: _selectedId,
+                                  onSelect: _select,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 // A soft dark fade behind the controls keeps them readable on a
@@ -433,8 +467,6 @@ class _LessonViewerState extends ConsumerState<LessonViewer> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const IgnorePointer(child: _Hint()),
-                        const SizedBox(height: 14),
                         _ParagraphButton(
                           onTap: () {
                             _prefetch([widget.lesson.paragraph.english]);
@@ -589,35 +621,6 @@ class _Backdrop extends StatelessWidget {
   );
 }
 
-/// The only instruction on the photo.
-class _Hint extends StatelessWidget {
-  const _Hint();
-
-  @override
-  Widget build(BuildContext context) => const Center(
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: Color(0xD90E1511),
-        borderRadius: BorderRadius.all(Radius.circular(22)),
-        border: Border.fromBorderSide(
-          BorderSide(color: Color(0x99FFFFFF), width: 1.5),
-        ),
-      ),
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        child: Text(
-          'Chạm một từ để học',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 /// The way to the paragraph: the one big button on the photo, at the bottom
 /// where a thumb reaches.
 class _ParagraphButton extends StatelessWidget {
@@ -708,7 +711,7 @@ class _PhraseSheet extends StatelessWidget {
                 if ((d.primaryVelocity ?? 0) > 300) onClose();
               },
               child: SizedBox(
-                height: 28,
+                height: 40,
                 width: double.infinity,
                 child: Center(
                   child: Container(

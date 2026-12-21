@@ -126,13 +126,32 @@ void main() {
 
   final three = [('desk', 0.3, 0.3), ('lamp', 0.6, 0.4), ('cup', 0.5, 0.7)];
 
+  testWidgets('a tap beside the words closes the sheet; the photo zooms', (
+    tester,
+  ) async {
+    final photo = await makePhoto(tester, 400, 500);
+    await pumpViewer(tester, lessonOf(photo, three));
+    await tester.tap(tag('desk'));
+    await tester.pumpAndSettle();
+    expect(sheet, findsOneWidget);
+    // Bare photo, no word under it.
+    await tester.tapAt(const Offset(385, 300));
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    final zoom = tester.widget<InteractiveViewer>(
+      find.byKey(const Key('photo-zoom')),
+    );
+    expect(zoom.maxScale, greaterThan(1));
+    expect(zoom.minScale, 1);
+  });
+
   testWidgets('opens on the photo alone: a name on every object, no sheet', (
     tester,
   ) async {
     final photo = await makePhoto(tester, 400, 500);
     await pumpViewer(tester, lessonOf(photo, three));
     expect(sheet, findsNothing);
-    expect(find.text('Chạm một từ để học'), findsOneWidget);
+    expect(find.text('Chạm một từ để học'), findsNothing);
     for (final word in ['desk', 'lamp', 'cup']) {
       expect(tag(word), findsOneWidget);
     }
@@ -172,7 +191,6 @@ void main() {
     expect(find.text('Nghe mẫu'), findsOneWidget);
     expect(find.text('Nói'), findsOneWidget);
     expect(find.text('Bỏ qua'), findsOneWidget);
-    expect(find.text('Chạm một từ để học'), findsNothing);
     // The other phrase of the object is one tap away.
     await tester.tap(find.text('move the cup'));
     await tester.pumpAndSettle();

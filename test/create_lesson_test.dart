@@ -213,7 +213,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     // The answer is the photo with a name on every object, nothing else.
-    expect(find.text('Chạm một từ để học'), findsOneWidget);
+    expect(find.text('Chạm một từ để học'), findsNothing);
+    expect(find.text('Đoạn văn'), findsOneWidget);
     await tester.tap(find.text('desk'));
     await tester.pumpAndSettle();
     expect(find.text('at my desk'), findsOneWidget);

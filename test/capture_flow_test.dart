@@ -63,7 +63,8 @@ void main() {
     expect(find.text('Đang chọn cụm từ hay dùng'), findsOneWidget);
     h.generator.gate!.complete();
     await tester.pumpAndSettle();
-    expect(find.text('Chạm một từ để học'), findsOneWidget);
+    expect(find.text('Chạm một từ để học'), findsNothing);
+    expect(find.text('Đoạn văn'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -80,7 +81,8 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
-    expect(find.text('Chạm một từ để học'), findsOneWidget);
+    expect(find.text('Chạm một từ để học'), findsNothing);
+    expect(find.text('Đoạn văn'), findsOneWidget);
     expect(find.text('Bắt đầu học'), findsNothing);
     await tester.tap(find.text('laptop'));
     await tester.pumpAndSettle();
