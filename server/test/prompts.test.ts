@@ -4,6 +4,7 @@ import {
   EXAMPLE_PARAGRAPH_INPUT,
   PARAGRAPH_SYSTEM_PROMPT,
   lessonSystemPrompt,
+  paragraphUserMessage,
 } from '../src/prompts.js';
 import { ModelLessonSchema } from '../src/schema.js';
 import { isFillerPhrase, lessonProblems, normalize, paragraphProblems, phraseIssues } from '../src/validate.js';
@@ -109,5 +110,24 @@ describe('prompt examples', () => {
     expect(words).not.toContain('desk');
     expect(words).not.toContain('laptop');
     expect(words).not.toContain('cup');
+  });
+});
+
+describe('scene-aware prompts', () => {
+  it('asks for the scene first and for phrases people use in that scene', () => {
+    const prompt = lessonSystemPrompt(8);
+    expect(prompt).toContain('"scene"');
+    expect(prompt).toContain('usually say or do in this scene');
+    expect(prompt).toContain('visible');
+    expect(prompt).not.toContain('may describe a way to use the object');
+    expect(EXAMPLE_LESSON.scene?.english).toBeTruthy();
+    expect(EXAMPLE_LESSON.scene?.vietnamese).toBeTruthy();
+  });
+
+  it('puts the scene in the paragraph request only when there is one', () => {
+    const objects = [{ word: 'desk', focusPhrase: 'work at a desk' }];
+    const withScene = paragraphUserMessage(objects, { english: 'a home workspace', vietnamese: 'Góc làm việc' });
+    expect(JSON.stringify(withScene)).toContain('a home workspace');
+    expect(JSON.stringify(paragraphUserMessage(objects))).not.toContain('scene');
   });
 });

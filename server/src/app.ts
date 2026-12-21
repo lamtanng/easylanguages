@@ -170,6 +170,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
       installId: c.get('installId'),
       requestId: parsed.data.requestId,
       objects: parsed.data.objects,
+      scene: parsed.data.scene,
     });
     const texts = paragraph.sentences.map((s) => s.english);
     return c.json({ requestId: parsed.data.requestId, paragraph, quota, ...audioFor(texts) });

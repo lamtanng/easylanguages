@@ -23,6 +23,7 @@ import {
   modelLessonJsonSchema,
   modelParagraphJsonSchema,
   type LessonContent,
+  type Scene,
   type Sentence,
 } from './schema.js';
 import type { RequestKind, Store, UsageMeta } from './store.js';
@@ -126,7 +127,7 @@ export class LessonService {
               focusPhrase: o.phrases.find((p) => p.focus)?.english ?? "",
             }));
             if (objects.some((o) => o.focusPhrase === "")) return null;
-            const paragraph = await this.generate(run, this.paragraphOptions(objects));
+            const paragraph = await this.generate(run, this.paragraphOptions(objects, draft.scene));
             return { ...draft, paragraph };
           },
         });
@@ -141,26 +142,27 @@ export class LessonService {
     installId: string;
     requestId: string;
     objects: { word: string; focusPhrase: string }[];
+    scene?: Scene;
   }): Promise<{ paragraph: { sentences: Sentence[] }; quota: QuotaInfo }> {
     const { config } = this.deps;
     const paragraph = await this.run<{ sentences: Sentence[] }>(
       'paragraph',
       args,
       config.paragraphsPerDay,
-      async (run) => this.generate(run, this.paragraphOptions(args.objects)),
+      async (run) => this.generate(run, this.paragraphOptions(args.objects, args.scene)),
     );
     return { paragraph, quota: this.quota(args.installId) };
   }
 
   /** Text-only request for a paragraph, shared with the lesson salvage step. */
-  private paragraphOptions(objects: { word: string; focusPhrase: string }[]) {
+  private paragraphOptions(objects: { word: string; focusPhrase: string }[], scene?: Scene) {
     const focus = objects.map((o) => o.focusPhrase.trim());
     return {
       model: this.deps.config.textModel,
       system: PARAGRAPH_SYSTEM_PROMPT,
       messages: [
         { role: 'system' as const, content: PARAGRAPH_SYSTEM_PROMPT },
-        paragraphUserMessage(objects),
+        paragraphUserMessage(objects, scene),
       ],
       schemaName: 'paragraph',
       jsonSchema: modelParagraphJsonSchema,

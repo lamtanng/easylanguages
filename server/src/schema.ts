@@ -96,6 +96,9 @@ export const ParagraphRequestSchema = z.object({
     )
     .min(1)
     .max(5),
+  scene: z
+    .object({ english: z.string().min(1).max(80), vietnamese: z.string().min(1).max(80) })
+    .optional(),
 });
 
 export const modelLessonJsonSchema = z.toJSONSchema(ModelLessonSchema);

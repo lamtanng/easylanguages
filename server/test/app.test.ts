@@ -631,3 +631,38 @@ describe('weak phrases', () => {
     expect(h.service.quota(h.store.authenticate(token)!).used).toBe(1);
   });
 });
+
+describe('paragraph scene', () => {
+  const objects = [{ word: 'desk', focusPhrase: 'at my desk' }];
+
+  it('accepts a scene and passes it to the model', async () => {
+    const h = makeHarness([sampleParagraph]);
+    const token = await h.install();
+    const res = await h.postParagraph(token, {
+      requestId: 'request-0021',
+      objects,
+      scene: { english: 'a home workspace', vietnamese: 'Góc làm việc tại nhà' },
+    });
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(h.router.calls[0]!.messages)).toContain('a home workspace');
+  });
+
+  it('still works without a scene', async () => {
+    const h = makeHarness([sampleParagraph]);
+    const token = await h.install();
+    const res = await h.postParagraph(token, { requestId: 'request-0022', objects });
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(h.router.calls[0]!.messages[1])).not.toContain('Scene of the photo');
+  });
+
+  it('refuses an oversized scene', async () => {
+    const h = makeHarness([sampleParagraph]);
+    const token = await h.install();
+    const res = await h.postParagraph(token, {
+      requestId: 'request-0023',
+      objects,
+      scene: { english: 'x'.repeat(200), vietnamese: 'y' },
+    });
+    expect(res.status).toBe(400);
+  });
+});
