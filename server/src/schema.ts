@@ -5,6 +5,9 @@ const text = z.string();
 // What the model is asked to produce. It never invents ids; the server
 // derives stable ids from the English text (see normalize in validate.ts).
 export const ModelLessonSchema = z.object({
+  // What the photo shows as a whole ("a home workspace"). Optional so an
+  // answer without it still parses.
+  scene: z.object({ english: text, vietnamese: text }).optional(),
   objects: z.array(
     z.object({
       word: text,
@@ -71,7 +74,13 @@ export interface Sentence {
   vietnamese: string;
   ipa: string;
 }
+/** The setting of the photo, in English and Vietnamese. */
+export interface Scene {
+  english: string;
+  vietnamese: string;
+}
 export interface LessonContent {
+  scene?: Scene;
   objects: LessonObject[];
   paragraph: { sentences: Sentence[] };
 }

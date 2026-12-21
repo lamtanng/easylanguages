@@ -154,3 +154,21 @@ describe('slugify', () => {
     expect(slugify('x'.repeat(100))).toHaveLength(64);
   });
 });
+
+describe('scene', () => {
+  it('normalize keeps a trimmed scene', () => {
+    const model = clone();
+    model.scene = { english: ' a home workspace ', vietnamese: ' Góc làm việc tại nhà ' };
+    expect(normalize(model, 5).scene).toEqual({
+      english: 'a home workspace',
+      vietnamese: 'Góc làm việc tại nhà',
+    });
+  });
+
+  it('normalize omits scene when missing or blank', () => {
+    expect('scene' in normalize(clone(), 5)).toBe(false);
+    const model = clone();
+    model.scene = { english: ' ', vietnamese: '' };
+    expect('scene' in normalize(model, 5)).toBe(false);
+  });
+});

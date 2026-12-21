@@ -143,7 +143,14 @@ export function normalize(model: ModelLesson, maxObjects: number): LessonContent
       ),
     };
   });
-  return { objects, paragraph: { sentences } };
+  const scene = model.scene
+    ? { english: clean(model.scene.english), vietnamese: clean(model.scene.vietnamese) }
+    : undefined;
+  return {
+    ...(scene && scene.english && scene.vietnamese ? { scene } : {}),
+    objects,
+    paragraph: { sentences },
+  };
 }
 
 /**
