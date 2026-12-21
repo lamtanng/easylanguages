@@ -95,6 +95,7 @@ for (const model of models) {
           for (const p of o.phrases) for (const issue of phraseIssues(p.english, o.word)) row.issues[issue]++;
         }
         row.detail =
+          (lesson.scene ? `    scene: ${lesson.scene.english} / ${lesson.scene.vietnamese}\n` : '') +
           lesson.objects
             .map((o) => `    - ${o.word}: ★ ${o.phrases.find((p) => p.focus)?.english} | ${o.phrases.find((p) => !p.focus)?.english}`)
             .join('\n') +

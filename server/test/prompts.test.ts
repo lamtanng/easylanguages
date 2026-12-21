@@ -131,3 +131,12 @@ describe('scene-aware prompts', () => {
     expect(JSON.stringify(paragraphUserMessage(objects))).not.toContain('scene');
   });
 });
+
+describe('stricter prompt rules', () => {
+  it('asks for a verb to start every phrase and forbids people and relationships in the paragraph', () => {
+    const lesson = lessonSystemPrompt(8);
+    expect(lesson).toContain('Every phrase starts with a verb');
+    expect(lesson).toContain('Never mention other people or family relationships');
+    expect(PARAGRAPH_SYSTEM_PROMPT).toContain('Never mention other people or family relationships');
+  });
+});
