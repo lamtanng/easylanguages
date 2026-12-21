@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { encodeWav, AudioService, type Synthesizer } from '../src/tts.js';
+import { encodeMp3, AudioService, type Synthesizer } from '../src/tts.js';
 import { makeHarness, sampleModelLesson, sampleParagraph, testConfig } from './helpers.js';
 
 const dirs: string[] = [];
@@ -29,16 +29,17 @@ function audioService(synth = new FakeSynth()) {
   return { audio, synth, dir, logs };
 }
 
-describe('encodeWav', () => {
-  it('writes a 16-bit mono PCM file', () => {
-    const wav = encodeWav({ samples: new Float32Array([0, 1, -1, 2]), sampleRate: 24000 });
-    expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
-    expect(wav.toString('ascii', 8, 12)).toBe('WAVE');
-    expect(wav.readUInt32LE(24)).toBe(24000);
-    expect(wav.readUInt32LE(40)).toBe(8);
-    expect(wav.readInt16LE(46)).toBe(32767);
-    expect(wav.readInt16LE(48)).toBe(-32768);
-    expect(wav.readInt16LE(50)).toBe(32767); // clipped, not wrapped
+describe('encodeMp3', () => {
+  it('writes a mono MP3 at the fixed bit rate, far smaller than the WAV', () => {
+    const rate = 24000;
+    const samples = Float32Array.from({ length: rate }, (_, i) => Math.sin((i / rate) * 2 * Math.PI * 440) * 0.5);
+    const mp3 = encodeMp3({ samples, sampleRate: rate });
+    // An MP3 frame starts with 11 set bits.
+    expect(mp3[0]).toBe(0xff);
+    expect(mp3[1]! & 0xe0).toBe(0xe0);
+    // One second at 48 kbps is about 6 000 bytes (the WAV would be 48 000).
+    expect(mp3.length).toBeGreaterThan(5000);
+    expect(mp3.length).toBeLessThan(8000);
   });
 });
 
@@ -80,7 +81,7 @@ describe('AudioService', () => {
     const { audio } = audioService();
     const { normal } = audio.request('hello');
     const key = normal.split('/').pop()!;
-    expect((await audio.read(key))?.toString('ascii', 0, 4)).toBe('RIFF');
+    expect((await audio.read(key))?.[0]).toBe(0xff); // an MP3 frame
     expect(await audio.read('0'.repeat(32))).toBeNull();
     expect(await audio.read('../../etc/passwd')).toBeNull();
   });
@@ -117,7 +118,7 @@ describe('audio over HTTP', () => {
     expect((await h.app.request(url)).status).toBe(401);
     const ok = await h.app.request(url, { headers: { authorization: `Bearer ${token}` } });
     expect(ok.status).toBe(200);
-    expect(ok.headers.get('content-type')).toBe('audio/wav');
+    expect(ok.headers.get('content-type')).toBe('audio/mpeg');
     expect(ok.headers.get('cache-control')).toContain('immutable');
     const missing = await h.app.request(`/v1/audio/${'a'.repeat(32)}`, {
       headers: { authorization: `Bearer ${token}` },
@@ -133,7 +134,7 @@ describe('audio over HTTP', () => {
     const body = (await res.json()) as { lesson: { objects: { phrases: { english: string; focus: boolean }[] }[] } };
     const focus = body.lesson.objects.flatMap((o) => o.phrases.filter((p) => p.focus).map((p) => p.english));
     // No waiting for the queue to empty: these files exist already.
-    const made = readdirSync(dir).filter((f) => f.endsWith('.wav')).length;
+    const made = readdirSync(dir).filter((f) => f.endsWith('.mp3')).length;
     expect(made).toBeGreaterThanOrEqual(focus.length);
     expect(synth.calls.slice(0, focus.length).map((c) => c.text)).toEqual(focus);
     await audio.idle();

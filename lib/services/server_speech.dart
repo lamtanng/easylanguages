@@ -10,7 +10,7 @@ import 'speech_service.dart';
 /// Plays a WAV file held in memory. [play] finishes when playback ends or
 /// [stop] is called.
 abstract interface class WavPlayer {
-  Future<void> play(Uint8List wav);
+  Future<void> play(Uint8List clip);
   Future<void> stop();
 }
 
@@ -53,16 +53,16 @@ class ServerSpeechService implements SpeechService {
     waiting.value = true;
     try {
       for (var i = 0; i < parts.length; i++) {
-        final wav = await loading[i];
+        final clip = await loading[i];
         // Stopped, or another phrase was started, while the audio was loading.
         if (generation != _generation) return;
-        if (wav == null) {
+        if (clip == null) {
           waiting.value = false;
           await fallback.speak(parts.sublist(i).join(' '), slow: slow);
           return;
         }
         waiting.value = false;
-        await player.play(wav);
+        await player.play(clip);
         if (generation != _generation) return;
         // The next sentence may still be loading: the button waits again.
         waiting.value = true;
@@ -115,18 +115,18 @@ class ServerSpeechService implements SpeechService {
   }
 
   Future<Uint8List?> _download(String key, String text, bool slow) async {
-    Uint8List? wav;
+    Uint8List? clip;
     try {
-      wav = await fetcher.fetchAudio(text, slow: slow).timeout(fetchTimeout);
+      clip = await fetcher.fetchAudio(text, slow: slow).timeout(fetchTimeout);
     } on Object {
-      wav = null;
+      clip = null;
     }
-    if (wav == null || wav.isEmpty) return null;
-    _cache[key] = wav;
+    if (clip == null || clip.isEmpty) return null;
+    _cache[key] = clip;
     while (_cache.length > cacheSize) {
       _cache.remove(_cache.keys.first);
     }
-    return wav;
+    return clip;
   }
 }
 
@@ -137,11 +137,11 @@ class AudioPlayersWavPlayer implements WavPlayer {
   Completer<void>? _playing;
 
   @override
-  Future<void> play(Uint8List wav) async {
+  Future<void> play(Uint8List clip) async {
     await stop();
     final dir = await getTemporaryDirectory();
-    final file = File('${dir.path}/server_speech.wav');
-    await file.writeAsBytes(wav, flush: true);
+    final file = File('${dir.path}/server_speech.mp3');
+    await file.writeAsBytes(clip, flush: true);
 
     final done = Completer<void>();
     _playing = done;
@@ -152,7 +152,7 @@ class AudioPlayersWavPlayer implements WavPlayer {
       await _player.play(DeviceFileSource(file.path));
       // If the platform never reports the end, give up a little after the
       // length of the recording instead of waiting forever.
-      await done.future.timeout(_lengthOf(wav) + const Duration(seconds: 5));
+      await done.future.timeout(_lengthOf(clip) + const Duration(seconds: 5));
     } finally {
       await subscription.cancel();
       if (identical(_playing, done)) _playing = null;
@@ -169,11 +169,10 @@ class AudioPlayersWavPlayer implements WavPlayer {
 
   Future<void> dispose() => _player.dispose();
 
-  /// Length of a 16-bit PCM WAV from its header (byte rate at offset 28).
-  static Duration _lengthOf(Uint8List wav) {
-    if (wav.length <= 44) return const Duration(seconds: 30);
-    final byteRate = ByteData.sublistView(wav).getUint32(28, Endian.little);
-    if (byteRate == 0) return const Duration(seconds: 30);
-    return Duration(milliseconds: ((wav.length - 44) * 1000 / byteRate).ceil());
+  /// Length of a clip from its size: the server writes every clip as mono
+  /// MP3 at a constant 48 kbps, which is 6 000 bytes a second.
+  static Duration _lengthOf(Uint8List clip) {
+    if (clip.isEmpty) return const Duration(seconds: 30);
+    return Duration(milliseconds: (clip.length * 1000 / 6000).ceil());
   }
 }

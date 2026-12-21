@@ -177,15 +177,15 @@ export function createApp(deps: AppDeps): Hono<Env> {
 
   if (audio) {
     // Audio is served only once made; the app falls back to the device voice on 404.
-    const wavResponse = (c: Context<Env>, wav: Buffer | null) => {
-      if (!wav) throw new ApiError(404, 'invalid_request', 'This audio is not available.');
-      return c.body(new Uint8Array(wav), 200, {
-        'content-type': 'audio/wav',
+    const audioResponse = (c: Context<Env>, clip: Buffer | null) => {
+      if (!clip) throw new ApiError(404, 'invalid_request', 'This audio is not available.');
+      return c.body(new Uint8Array(clip), 200, {
+        'content-type': 'audio/mpeg',
         'cache-control': 'private, max-age=31536000, immutable',
       });
     };
     app.get('/v1/audio/:key', auth, async (c) =>
-      wavResponse(c, await audio.read(c.req.param('key') ?? '')),
+      audioResponse(c, await audio.read(c.req.param('key') ?? '')),
     );
     // By text, so the app needs no stored links: a lesson saved on the phone
     // last week still finds its audio. This only looks up; it never makes any.
@@ -195,7 +195,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
         throw new ApiError(400, 'invalid_request', 'A "text" of 1 to 300 characters is required.');
       }
       const speed = c.req.query('speed') === 'slow' ? 'slow' : 'normal';
-      return wavResponse(c, await audio.read(audio.key(text, speed)));
+      return audioResponse(c, await audio.read(audio.key(text, speed)));
     });
   }
 

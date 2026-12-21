@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Mp3Encoder } from '@breezystack/lamejs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -59,27 +60,25 @@ export class KokoroSynthesizer implements Synthesizer {
   }
 }
 
-/** 16-bit mono PCM WAV: a quarter the size of the float32 WAV the library writes. */
-export function encodeWav({ samples, sampleRate }: Samples): Buffer {
-  const data = Buffer.alloc(samples.length * 2);
+/** Constant bit rate of every clip, so the app can tell a clip's length from its size. */
+export const MP3_KBPS = 48;
+
+/** Mono MP3 at a fixed 48 kbps: about a tenth of the size of 16-bit WAV, clear for speech. */
+export function encodeMp3({ samples, sampleRate }: Samples): Buffer {
+  const pcm = new Int16Array(samples.length);
   for (let i = 0; i < samples.length; i++) {
     const s = Math.max(-1, Math.min(1, samples[i]!));
-    data.writeInt16LE(Math.round(s < 0 ? s * 0x8000 : s * 0x7fff), i * 2);
+    pcm[i] = Math.round(s < 0 ? s * 0x8000 : s * 0x7fff);
   }
-  const header = Buffer.alloc(44);
-  header.write('RIFF', 0);
-  header.writeUInt32LE(36 + data.length, 4);
-  header.write('WAVEfmt ', 8);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20); // PCM
-  header.writeUInt16LE(1, 22); // mono
-  header.writeUInt32LE(sampleRate, 24);
-  header.writeUInt32LE(sampleRate * 2, 28);
-  header.writeUInt16LE(2, 32);
-  header.writeUInt16LE(16, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(data.length, 40);
-  return Buffer.concat([header, data]);
+  const encoder = new Mp3Encoder(1, sampleRate, MP3_KBPS);
+  const parts: Buffer[] = [];
+  for (let i = 0; i < pcm.length; i += 1152) {
+    const chunk = encoder.encodeBuffer(pcm.subarray(i, i + 1152));
+    if (chunk.length > 0) parts.push(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.length));
+  }
+  const last = encoder.flush();
+  if (last.length > 0) parts.push(Buffer.from(last.buffer, last.byteOffset, last.length));
+  return Buffer.concat(parts);
 }
 
 export interface AudioDeps {
@@ -134,7 +133,7 @@ export class AudioService {
   }
 
   /**
-   * The WAV for a key; waits for a job that is already queued, and moves it to
+   * The MP3 for a key; waits for a job that is already queued, and moves it to
    * the front of the queue first, since someone is waiting for it now. Null if
    * there is none.
    */
@@ -164,7 +163,7 @@ export class AudioService {
   }
 
   private path(key: string): string {
-    return join(this.deps.dir, `${key}.wav`);
+    return join(this.deps.dir, `${key}.mp3`);
   }
 
   private promote(key: string): void {
@@ -205,7 +204,7 @@ export class AudioService {
       await this.ready;
       const audio = await this.deps.synth.synthesize(text, SPEEDS[speed]);
       const tmp = `${this.path(key)}.${process.pid}.tmp`;
-      await writeFile(tmp, encodeWav(audio));
+      await writeFile(tmp, encodeMp3(audio));
       await rename(tmp, this.path(key));
       this.deps.log('tts_done', { speed, ms: Date.now() - started, chars: text.length });
     } catch (error) {
